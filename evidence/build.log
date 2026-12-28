@@ -1,0 +1,120 @@
+go: go version go1.24.13 linux/amd64
+repo: /work
+arm: reference
+
+### arm build
+$ go build ./...
+exit=0
+
+
+### gofmt -l
+exit=0
+
+### go vet
+exit=0
+
+### go test ./...
+exit=0
+?   	tarnfs	[no test files]
+?   	tarnfs/cmd/tarnbench	[no test files]
+?   	tarnfs/internal/blockdev	[no test files]
+ok  	tarnfs/internal/fs	4.513s
+?   	tarnfs/internal/journal	[no test files]
+
+### hidden contract suite
+exit=0
+h","Elapsed":0.51}
+{"Time":"2026-12-28T21:16:31.986215773Z","Action":"run","Package":"tarnfs","Test":"TestHiddenRecoveryIdempotent"}
+{"Time":"2026-12-28T21:16:31.986222683Z","Action":"output","Package":"tarnfs","Test":"TestHiddenRecoveryIdempotent","Output":"=== RUN   TestHiddenRecoveryIdempotent\n"}
+{"Time":"2026-12-28T21:16:32.305254762Z","Action":"output","Package":"tarnfs","Test":"TestHiddenRecoveryIdempotent","Output":"--- PASS: TestHiddenRecoveryIdempotent (0.32s)\n"}
+{"Time":"2026-12-28T21:16:32.305361425Z","Action":"pass","Package":"tarnfs","Test":"TestHiddenRecoveryIdempotent","Elapsed":0.32}
+{"Time":"2026-12-28T21:16:32.305379203Z","Action":"run","Package":"tarnfs","Test":"TestHiddenRingReuseWaitsForCheckpoint"}
+{"Time":"2026-12-28T21:16:32.305384606Z","Action":"output","Package":"tarnfs","Test":"TestHiddenRingReuseWaitsForCheckpoint","Output":"=== RUN   TestHiddenRingReuseWaitsForCheckpoint\n"}
+{"Time":"2026-12-28T21:16:35.522017486Z","Action":"output","Package":"tarnfs","Test":"TestHiddenRingReuseWaitsForCheckpoint","Output":"--- PASS: TestHiddenRingReuseWaitsForCheckpoint (3.22s)\n"}
+{"Time":"2026-12-28T21:16:35.522178657Z","Action":"pass","Package":"tarnfs","Test":"TestHiddenRingReuseWaitsForCheckpoint","Elapsed":3.22}
+{"Time":"2026-12-28T21:16:35.522224111Z","Action":"run","Package":"tarnfs","Test":"TestHiddenDataIntegrityUnderChurn"}
+{"Time":"2026-12-28T21:16:35.522234172Z","Action":"output","Package":"tarnfs","Test":"TestHiddenDataIntegrityUnderChurn","Output":"=== RUN   TestHiddenDataIntegrityUnderChurn\n"}
+{"Time":"2026-12-28T21:16:35.748180141Z","Action":"output","Package":"tarnfs","Test":"TestHiddenDataIntegrityUnderChurn","Output":"--- PASS: TestHiddenDataIntegrityUnderChurn (0.23s)\n"}
+{"Time":"2026-12-28T21:16:35.74829307Z","Action":"pass","Package":"tarnfs","Test":"TestHiddenDataIntegrityUnderChurn","Elapsed":0.23}
+{"Time":"2026-12-28T21:16:35.751975218Z","Action":"run","Package":"tarnfs","Test":"TestHiddenCorruptSuperblockAndCheckpoint"}
+{"Time":"2026-12-28T21:16:35.752078627Z","Action":"output","Package":"tarnfs","Test":"TestHiddenCorruptSuperblockAndCheckpoint","Output":"=== RUN   TestHiddenCorruptSuperblockAndCheckpoint\n"}
+{"Time":"2026-12-28T21:16:35.877245938Z","Action":"output","Package":"tarnfs","Test":"TestHiddenCorruptSuperblockAndCheckpoint","Output":"--- PASS: TestHiddenCorruptSuperblockAndCheckpoint (0.12s)\n"}
+{"Time":"2026-12-28T21:16:35.877339749Z","Action":"pass","Package":"tarnfs","Test":"TestHiddenCorruptSuperblockAndCheckpoint","Elapsed":0.12}
+{"Time":"2026-12-28T21:16:35.87753393Z","Action":"run","Package":"tarnfs","Test":"TestHiddenFreshRandomWorkload"}
+{"Time":"2026-12-28T21:16:35.877583113Z","Action":"output","Package":"tarnfs","Test":"TestHiddenFreshRandomWorkload","Output":"=== RUN   TestHiddenFreshRandomWorkload\n"}
+{"Time":"2026-12-28T21:16:36.21320724Z","Action":"output","Package":"tarnfs","Test":"TestHiddenFreshRandomWorkload","Output":"--- PASS: TestHiddenFreshRandomWorkload (0.34s)\n"}
+{"Time":"2026-12-28T21:16:36.213310206Z","Action":"pass","Package":"tarnfs","Test":"TestHiddenFreshRandomWorkload","Elapsed":0.34}
+{"Time":"2026-12-28T21:16:36.213327536Z","Action":"run","Package":"tarnfs","Test":"TestHiddenRaceGroupCommit"}
+{"Time":"2026-12-28T21:16:36.213333405Z","Action":"output","Package":"tarnfs","Test":"TestHiddenRaceGroupCommit","Output":"=== RUN   TestHiddenRaceGroupCommit\n"}
+{"Time":"2026-12-28T21:16:36.41561502Z","Action":"output","Package":"tarnfs","Test":"TestHiddenRaceGroupCommit","Output":"--- PASS: TestHiddenRaceGroupCommit (0.20s)\n"}
+{"Time":"2026-12-28T21:16:36.415718705Z","Action":"pass","Package":"tarnfs","Test":"TestHiddenRaceGroupCommit","Elapsed":0.2}
+{"Time":"2026-12-28T21:16:36.415736852Z","Action":"output","Package":"tarnfs","Output":"PASS\n"}
+{"Time":"2026-12-28T21:16:36.430040427Z","Action":"output","Package":"tarnfs","Output":"ok  \ttarnfs\t5.895s\n"}
+{"Time":"2026-12-28T21:16:36.430156648Z","Action":"pass","Package":"tarnfs","Elapsed":5.896}
+
+### race suite
+exit=0
+ok  	tarnfs	2.565s
+
+### hidden suite on clean starter
+exit=0 failed=[]
+
+### mutant m1-no-sync
+exit=1 failed=[TestHiddenCrashAtEveryWriteBoundary TestHiddenDataIntegrityUnderChurn TestHiddenDurabilityBarrier TestHiddenFreshRandomWorkload TestHiddenFsyncDuringBackgroundFlush TestHiddenGroupCommitCounts TestHiddenRecoveryIdempotent TestHiddenRingReuseWaitsForCheckpoint]
+
+### mutant m2-uncommitted-visible
+exit=1 failed=[TestHiddenFormatAndCRUD TestHiddenReadSeesCommittedGenerationOnly]
+
+### mutant m3-ring-overwrite
+exit=1 failed=[TestHiddenRingReuseWaitsForCheckpoint]
+
+### added tests on clean starter
+exit=0
+ok  	tarnfs/internal/fs	4.574s
+?   	tarnfs/internal/journal	[no test files]
+
+### added tests on mutant m1-no-sync
+exit=1
+--- FAIL: TestSmokeCrashKeepsConfirmedWrite (0.04s)
+    smoke_test.go:205: tarnfs: file not found
+--- FAIL: TestWritebackFsyncDurability (0.04s)
+    writeback_regression_test.go:179: open d1: tarnfs: file not found
+--- FAIL: TestWritebackGroupSizes (0.14s)
+    --- FAIL: TestWritebackGroupSizes/n=1 (0.05s)
+        writeback_regression_test.go:227: open g000: tarnfs: file not found
+    --- FAIL: TestWritebackGroupSizes/n=32 (0.05s)
+        writeback_regression_test.go:227: open g000: tarnfs: file not found
+    --- FAIL: TestWritebackGroupSizes/n=33 (0.03s)
+        writeback_regression_test.go:227: open g000: tarnfs: file not found
+--- FAIL: TestWritebackRingRespectsCheckpoint (3.06s)
+    writeback_regression_test.go:431: open ring00: tarnfs: file not found
+--- FAIL: TestWritebackBackgroundCheckpoint (0.11s)
+    writeback_regression_test.go:467: open bg00: tarnfs: file not found
+FAIL
+FAIL	tarnfs/internal/fs	3.558s
+?   	tarnfs/internal/journal	[no test files]
+FAIL
+
+### added tests on mutant m2-uncommitted-visible
+exit=1
+--- FAIL: TestSmokeUncommittedWriteIsNotVisible (0.07s)
+    smoke_test.go:147: uncommitted write became visible before Fsync
+--- FAIL: TestWritebackReaderIsolation (0.07s)
+    writeback_regression_test.go:138: uncommitted data visible: n=4096 err=<nil>
+FAIL
+FAIL	tarnfs/internal/fs	5.213s
+?   	tarnfs/internal/journal	[no test files]
+FAIL
+
+### added tests on mutant m3-ring-overwrite
+exit=1
+--- FAIL: TestWritebackRingRespectsCheckpoint (1.36s)
+    writeback_regression_test.go:431: ring07 block 2: n=0 err=EOF
+FAIL
+FAIL	tarnfs/internal/fs	8.733s
+?   	tarnfs/internal/journal	[no test files]
+FAIL
+
+
+### score
+components: code=25 test=20 scope=10 style=10 performance=35 total=100 pass=true blocking=[]

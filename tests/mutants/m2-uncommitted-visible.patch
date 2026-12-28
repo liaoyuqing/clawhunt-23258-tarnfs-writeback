@@ -1,0 +1,28 @@
+diff --git a/internal/fs/fs.go b/internal/fs/fs.go
+index 6807952..25ce083 100644
+--- a/internal/fs/fs.go
++++ b/internal/fs/fs.go
+@@ -924,6 +924,16 @@ func (fs *FS) readAt(id uint16, p []byte, off int64) (int, error) {
+ 		return 0, ErrNotFound
+ 	}
+ 	d := fs.disk[id]
++	if li != nil {
++		for l := 0; l < DirectBlocks; l++ {
++			if li.pendSet[l] {
++				d.Blocks[l] = li.pendBlocks[l]
++			}
++		}
++		if li.pendMax > d.Size {
++			d.Size = li.pendMax
++		}
++	}
+ 	if d.Name == "" && li == nil {
+ 		if _, ok := fs.pendingCreates[id]; !ok {
+ 			return 0, ErrNotFound
+@@ -1118,4 +1128,4 @@ func (f *File) Close() error {
+ 	defer f.mu.Unlock()
+ 	f.closed = true
+ 	return nil
+-}
++}
+\ No newline at end of file

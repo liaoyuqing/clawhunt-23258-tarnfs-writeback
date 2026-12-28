@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "description": "Fixed benchmark dimensions and per-round workload seeds. Rounds -2 and -1 are warm-ups; rounds 1..7 are measured. Starter and arm use the same seed in the same round; order alternates.",
+  "warmup_rounds": 2,
+  "measured_rounds": 7,
+  "image_bytes": 1073741824,
+  "files": 64,
+  "file_blocks": 16,
+  "writers": 24,
+  "writes_per_writer": 64,
+  "fsync_every": 16,
+  "fillers": 800,
+  "seeds": [
+    101,
+    202,
+    303,
+    404,
+    505,
+    606,
+    707,
+    808,
+    909
+  ]
+}

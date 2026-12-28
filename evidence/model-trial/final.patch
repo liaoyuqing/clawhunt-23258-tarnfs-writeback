@@ -1,0 +1,1453 @@
+diff --git a/internal/fs/contract_extra_test.go b/internal/fs/contract_extra_test.go
+new file mode 100644
+index 0000000..a263275
+--- /dev/null
++++ b/internal/fs/contract_extra_test.go
+@@ -0,0 +1,600 @@
++package fs_test
++
++import (
++	"bytes"
++	"encoding/binary"
++	"errors"
++	"fmt"
++	"io"
++	"path/filepath"
++	"sort"
++	"sync"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"tarnfs"
++	"tarnfs/internal/blockdev"
++)
++
++// blkData builds a deterministic 4 KiB block. salt keeps different writes
++// distinguishable.
++func blkData(fill byte, salt int) []byte {
++	b := make([]byte, tarnfs.BlockSize)
++	for i := range b {
++		b[i] = byte((int(fill)*31 + i*7 + salt*13) % 251)
++	}
++	return b
++}
++
++func newPlainFS(t *testing.T, size int64) *tarnfs.FS {
++	t.Helper()
++	dev, err := blockdev.Create(filepath.Join(t.TempDir(), "img"), size)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := tarnfs.Format(dev); err != nil {
++		t.Fatal(err)
++	}
++	fs, err := tarnfs.Mount(dev)
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { fs.Close() })
++	return fs
++}
++
++func mountCrash(t *testing.T, path string) *tarnfs.FS {
++	t.Helper()
++	dev, err := blockdev.Open(path)
++	if err != nil {
++		t.Fatal(err)
++	}
++	fs, err := tarnfs.Mount(dev)
++	if err != nil {
++		t.Fatalf("mount crash image: %v", err)
++	}
++	t.Cleanup(func() { fs.Close() })
++	return fs
++}
++
++func expectBlock(t *testing.T, h *tarnfs.File, off int64, want []byte, what string) {
++	t.Helper()
++	got := make([]byte, tarnfs.BlockSize)
++	n, err := h.ReadAt(got, off)
++	if err != nil {
++		t.Fatalf("%s: read n=%d err=%v", what, n, err)
++	}
++	if n != tarnfs.BlockSize || !bytes.Equal(got, want) {
++		t.Fatalf("%s: block mismatch n=%d", what, n)
++	}
++}
++
++// TestContractUncommittedWritesHidden checks that a staged write (overwrite or
++// extension) is invisible to every reader until a successful Fsync. A mutant
++// that publishes staged mappings early fails here.
++func TestContractUncommittedWritesHidden(t *testing.T) {
++	fs := newPlainFS(t, 8<<20)
++	if err := fs.Create("iso"); err != nil {
++		t.Fatal(err)
++	}
++	h, err := fs.Open("iso")
++	if err != nil {
++		t.Fatal(err)
++	}
++	old := blkData(3, 1)
++	if _, err := h.WriteAt(old, 0); err != nil {
++		t.Fatal(err)
++	}
++	if err := h.Fsync(); err != nil {
++		t.Fatal(err)
++	}
++	newData := blkData(7, 2)
++	if _, err := h.WriteAt(newData, 0); err != nil {
++		t.Fatal(err)
++	}
++	ext := blkData(9, 3)
++	if _, err := h.WriteAt(ext, 2*tarnfs.BlockSize); err != nil {
++		t.Fatal(err)
++	}
++	other, err := fs.Open("iso")
++	if err != nil {
++		t.Fatal(err)
++	}
++	for _, reader := range []*tarnfs.File{h, other} {
++		expectBlock(t, reader, 0, old, "staged overwrite visible before Fsync")
++		got := make([]byte, tarnfs.BlockSize)
++		if n, err := reader.ReadAt(got, 2*tarnfs.BlockSize); !errors.Is(err, io.EOF) || n != 0 {
++			t.Fatalf("staged extension visible before Fsync: n=%d err=%v", n, err)
++		}
++	}
++	st, err := fs.Stat("iso")
++	if err != nil || st.Size != tarnfs.BlockSize {
++		t.Fatalf("staged size visible before Fsync: %+v err=%v", st, err)
++	}
++	if err := h.Fsync(); err != nil {
++		t.Fatal(err)
++	}
++	expectBlock(t, h, 0, newData, "committed overwrite")
++	expectBlock(t, h, 2*tarnfs.BlockSize, ext, "committed extension")
++	hole := make([]byte, tarnfs.BlockSize)
++	if n, err := h.ReadAt(hole, tarnfs.BlockSize); err != nil || n != tarnfs.BlockSize {
++		t.Fatalf("hole read: n=%d err=%v", n, err)
++	}
++	for _, b := range hole {
++		if b != 0 {
++			t.Fatal("hole block is not zero")
++		}
++	}
++}
++
++// TestContractFsyncDurableAcrossPowerCut takes a power cut immediately after
++// Fsync returns. A mutant whose Fsync returns before the commit is durable
++// loses the confirmed data or resurrects the removed name.
++func TestContractFsyncDurableAcrossPowerCut(t *testing.T) {
++	dir := t.TempDir()
++	sb, err := blockdev.NewSandbox(dir, 8<<20)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer sb.Close()
++	if err := tarnfs.Format(sb); err != nil {
++		t.Fatal(err)
++	}
++	fs, err := tarnfs.Mount(sb)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := fs.Create("keep"); err != nil {
++		t.Fatal(err)
++	}
++	h, err := fs.Open("keep")
++	if err != nil {
++		t.Fatal(err)
++	}
++	if _, err := h.WriteAt(blkData(11, 1), 0); err != nil {
++		t.Fatal(err)
++	}
++	if err := h.Fsync(); err != nil {
++		t.Fatal(err)
++	}
++	if err := fs.Create("gone"); err != nil {
++		t.Fatal(err)
++	}
++	g, err := fs.Open("gone")
++	if err != nil {
++		t.Fatal(err)
++	}
++	if _, err := g.WriteAt(blkData(13, 2), 0); err != nil {
++		t.Fatal(err)
++	}
++	if err := g.Fsync(); err != nil {
++		t.Fatal(err)
++	}
++	if err := fs.Remove("gone"); err != nil {
++		t.Fatal(err)
++	}
++	if err := g.Fsync(); !errors.Is(err, tarnfs.ErrNotFound) {
++		t.Fatalf("Fsync on removed handle: %v", err)
++	}
++	second := blkData(12, 3)
++	if _, err := h.WriteAt(second, 0); err != nil {
++		t.Fatal(err)
++	}
++	if err := h.Fsync(); err != nil {
++		t.Fatal(err)
++	}
++	crashPath := filepath.Join(dir, "crash.img")
++	if _, err := sb.CrashImage(crashPath, 0, false); err != nil {
++		t.Fatal(err)
++	}
++	fs2 := mountCrash(t, crashPath)
++	h2, err := fs2.Open("keep")
++	if err != nil {
++		t.Fatalf("confirmed file lost after crash: %v", err)
++	}
++	expectBlock(t, h2, 0, second, "confirmed overwrite after crash")
++	if _, err := fs2.Open("gone"); !errors.Is(err, tarnfs.ErrNotFound) {
++		t.Fatalf("removed file resurrected after crash: %v", err)
++	}
++}
++
++// TestContractConcurrentFsyncConfirmedSurvive runs many writers that each call
++// Fsync, then cuts power. Every write whose Fsync returned nil must survive.
++func TestContractConcurrentFsyncConfirmedSurvive(t *testing.T) {
++	dir := t.TempDir()
++	sb, err := blockdev.NewSandbox(dir, 16<<20)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer sb.Close()
++	if err := tarnfs.Format(sb); err != nil {
++		t.Fatal(err)
++	}
++	fs, err := tarnfs.Mount(sb)
++	if err != nil {
++		t.Fatal(err)
++	}
++	const n = 12
++	names := make([]string, n)
++	handles := make([]*tarnfs.File, n)
++	for i := 0; i < n; i++ {
++		names[i] = fmt.Sprintf("conc%02d", i)
++		if err := fs.Create(names[i]); err != nil {
++			t.Fatal(err)
++		}
++		h, err := fs.Open(names[i])
++		if err != nil {
++			t.Fatal(err)
++		}
++		handles[i] = h
++	}
++	if err := fs.Sync(); err != nil {
++		t.Fatal(err)
++	}
++	confirmed := make([]bool, n)
++	var mu sync.Mutex
++	var wg sync.WaitGroup
++	var failErr error
++	for i := 0; i < n; i++ {
++		wg.Add(1)
++		go func(i int) {
++			defer wg.Done()
++			data := blkData(byte(20+i), i)
++			if _, err := handles[i].WriteAt(data, 0); err != nil {
++				mu.Lock()
++				if failErr == nil {
++					failErr = err
++				}
++				mu.Unlock()
++				return
++			}
++			if err := handles[i].Fsync(); err != nil {
++				mu.Lock()
++				if failErr == nil {
++					failErr = err
++				}
++				mu.Unlock()
++				return
++			}
++			mu.Lock()
++			confirmed[i] = true
++			mu.Unlock()
++		}(i)
++	}
++	wg.Wait()
++	if failErr != nil {
++		t.Fatal(failErr)
++	}
++	crashPath := filepath.Join(dir, "conc-crash.img")
++	if _, err := sb.CrashImage(crashPath, 0, false); err != nil {
++		t.Fatal(err)
++	}
++	fs2 := mountCrash(t, crashPath)
++	for i := 0; i < n; i++ {
++		if !confirmed[i] {
++			t.Fatalf("writer %d did not confirm", i)
++		}
++		h, err := fs2.Open(names[i])
++		if err != nil {
++			t.Fatalf("file %s lost after crash: %v", names[i], err)
++		}
++		expectBlock(t, h, 0, blkData(byte(20+i), i), fmt.Sprintf("concurrent writer %d", i))
++	}
++}
++
++// sampleKeeps chooses crash prefixes around journal frame writes and at the
++// ends of the pending queue.
++func sampleKeeps(pending []blockdev.WriteOp, journalStart, dataStart int64) []int {
++	n := len(pending)
++	set := map[int]bool{0: true}
++	for _, k := range []int{1, 2, 3, n / 4, n / 2, (3 * n) / 4, n - 2, n - 1, n} {
++		if k >= 0 && k <= n {
++			set[k] = true
++		}
++	}
++	js, ds := journalStart*tarnfs.BlockSize, dataStart*tarnfs.BlockSize
++	for i, op := range pending {
++		if op.Off >= js && op.Off < ds {
++			for _, k := range []int{i, i + 1, i + 2} {
++				if k >= 0 && k <= n {
++					set[k] = true
++				}
++			}
++		}
++	}
++	out := make([]int, 0, len(set))
++	for k := range set {
++		out = append(out, k)
++	}
++	sort.Ints(out)
++	return out
++}
++
++// TestContractCrashAtEveryWritePrefix captures the pending device writes at the
++// Sync that makes a journal frame durable, then cuts power at sampled prefixes
++// (with and without a torn final write). Every reachable block must be
++// atomically old or new.
++func TestContractCrashAtEveryWritePrefix(t *testing.T) {
++	dir := t.TempDir()
++	sb, err := blockdev.NewSandbox(dir, 8<<20)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer sb.Close()
++	if err := tarnfs.Format(sb); err != nil {
++		t.Fatal(err)
++	}
++	sbBuf := make([]byte, tarnfs.BlockSize)
++	if _, err := sb.ReadAt(sbBuf, 0); err != nil {
++		t.Fatal(err)
++	}
++	journalStart := int64(binary.LittleEndian.Uint32(sbBuf[44:48]))
++	dataStart := int64(binary.LittleEndian.Uint32(sbBuf[60:64]))
++	fs, err := tarnfs.Mount(sb)
++	if err != nil {
++		t.Fatal(err)
++	}
++	names := []string{"pre0", "pre1", "pre2"}
++	handles := make([]*tarnfs.File, len(names))
++	base := make([][]byte, len(names))
++	for i, name := range names {
++		if err := fs.Create(name); err != nil {
++			t.Fatal(err)
++		}
++		h, err := fs.Open(name)
++		if err != nil {
++			t.Fatal(err)
++		}
++		handles[i] = h
++		base[i] = blkData(byte(40+i), i)
++		if _, err := h.WriteAt(base[i], 0); err != nil {
++			t.Fatal(err)
++		}
++	}
++	if err := handles[0].Fsync(); err != nil {
++		t.Fatal(err)
++	}
++	next := make([][]byte, len(names))
++	for i := range names {
++		next[i] = blkData(byte(60+i), i+10)
++		if _, err := handles[i].WriteAt(next[i], 0); err != nil {
++			t.Fatal(err)
++		}
++	}
++	ext := blkData(90, 77)
++	if _, err := handles[0].WriteAt(ext, tarnfs.BlockSize); err != nil {
++		t.Fatal(err)
++	}
++	if err := fs.Create("prefresh"); err != nil {
++		t.Fatal(err)
++	}
++	fresh, err := fs.Open("prefresh")
++	if err != nil {
++		t.Fatal(err)
++	}
++	freshData := blkData(95, 99)
++	if _, err := fresh.WriteAt(freshData, 0); err != nil {
++		t.Fatal(err)
++	}
++
++	captureDir := t.TempDir()
++	var mu sync.Mutex
++	var paths []string
++	captured := false
++	sb.SetHook(func(op string, off int64, n int) {
++		if op != "sync" {
++			return
++		}
++		pending := sb.PendingWrites()
++		hasFrame := false
++		for _, w := range pending {
++			if w.Off >= journalStart*tarnfs.BlockSize && w.Off < dataStart*tarnfs.BlockSize {
++				hasFrame = true
++				break
++			}
++		}
++		if !hasFrame {
++			return
++		}
++		mu.Lock()
++		if captured {
++			mu.Unlock()
++			return
++		}
++		captured = true
++		keeps := sampleKeeps(pending, journalStart, dataStart)
++		for _, keep := range keeps {
++			for _, torn := range []bool{false, true} {
++				if torn && keep == 0 {
++					continue
++				}
++				path := filepath.Join(captureDir, fmt.Sprintf("p-%d-%v.img", keep, torn))
++				if _, err := sb.CrashImage(path, keep, torn); err == nil {
++					paths = append(paths, path)
++				}
++			}
++		}
++		mu.Unlock()
++	})
++	if err := handles[0].Fsync(); err != nil {
++		t.Fatal(err)
++	}
++	sb.SetHook(nil)
++	mu.Lock()
++	got := append([]string(nil), paths...)
++	mu.Unlock()
++	if len(got) == 0 {
++		t.Fatal("hook did not capture a journal frame sync")
++	}
++	for _, path := range got {
++		fs2 := mountCrash(t, path)
++		for i, name := range names {
++			h, err := fs2.Open(name)
++			if err != nil {
++				t.Fatalf("%s: file %s lost: %v", path, name, err)
++			}
++			probe := make([]byte, tarnfs.BlockSize)
++			n, rerr := h.ReadAt(probe, 0)
++			if rerr != nil || n != tarnfs.BlockSize {
++				t.Fatalf("%s: %s block0 read n=%d err=%v", path, name, n, rerr)
++			}
++			if !bytes.Equal(probe, base[i]) && !bytes.Equal(probe, next[i]) {
++				t.Fatalf("%s: %s block0 is neither old nor new", path, name)
++			}
++			st, serr := fs2.Stat(name)
++			if serr != nil {
++				t.Fatal(serr)
++			}
++			if st.Size != tarnfs.BlockSize && st.Size != 2*tarnfs.BlockSize {
++				t.Fatalf("%s: %s size %d", path, name, st.Size)
++			}
++		}
++		h0, err := fs2.Open(names[0])
++		if err != nil {
++			t.Fatal(err)
++		}
++		st0, err := fs2.Stat(names[0])
++		if err != nil {
++			t.Fatal(err)
++		}
++		if st0.Size == 2*tarnfs.BlockSize {
++			expectBlock(t, h0, tarnfs.BlockSize, ext, path+" extension")
++		} else {
++			probe := make([]byte, tarnfs.BlockSize)
++			if n, rerr := h0.ReadAt(probe, tarnfs.BlockSize); !errors.Is(rerr, io.EOF) || n != 0 {
++				t.Fatalf("%s: short file read past end n=%d err=%v", path, n, rerr)
++			}
++		}
++		fh, ferr := fs2.Open("prefresh")
++		if ferr != nil {
++			if !errors.Is(ferr, tarnfs.ErrNotFound) {
++				t.Fatalf("%s: open fresh: %v", path, ferr)
++			}
++			continue
++		}
++		fst, serr := fs2.Stat("prefresh")
++		if serr != nil {
++			t.Fatal(serr)
++		}
++		if fst.Size != 0 && fst.Size != tarnfs.BlockSize {
++			t.Fatalf("%s: fresh size %d", path, fst.Size)
++		}
++		if fst.Size == tarnfs.BlockSize {
++			expectBlock(t, fh, 0, freshData, path+" fresh")
++		}
++	}
++}
++
++// metaFailDevice fails every write below the journal ring, modelling a test
++// that keeps metadata (checkpoint slots, inode table, bitmap) from advancing
++// while the journal and data remain writable.
++type metaFailDevice struct {
++	*blockdev.Sandbox
++	metaEnd int64
++	fail    atomic.Bool
++}
++
++func (d *metaFailDevice) WriteAt(p []byte, off int64) (int, error) {
++	if d.fail.Load() && off < d.metaEnd {
++		return 0, errors.New("test: metadata write blocked")
++	}
++	return d.Sandbox.WriteAt(p, off)
++}
++
++// TestContractJournalRingKeepsConfirmedWrites blocks all metadata writes and
++// performs more commits than the 64-slot journal ring can hold without a
++// checkpoint. Whether an Fsync succeeds (and is then confirmed) or reports an
++// error (and is then unconfirmed), no confirmed write may be lost when the
++// journal ring wraps. A mutant that overwrites an uncheckpointed slot fails.
++func TestContractJournalRingKeepsConfirmedWrites(t *testing.T) {
++	dir := t.TempDir()
++	sb, err := blockdev.NewSandbox(dir, 16<<20)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := tarnfs.Format(sb); err != nil {
++		t.Fatal(err)
++	}
++	sbBuf := make([]byte, tarnfs.BlockSize)
++	if _, err := sb.ReadAt(sbBuf, 0); err != nil {
++		t.Fatal(err)
++	}
++	journalStart := binary.LittleEndian.Uint32(sbBuf[44:48])
++	dev := &metaFailDevice{Sandbox: sb, metaEnd: int64(journalStart) * tarnfs.BlockSize}
++	fs, err := tarnfs.Mount(dev)
++	if err != nil {
++		t.Fatal(err)
++	}
++	const n = 70
++	names := make([]string, n)
++	handles := make([]*tarnfs.File, n)
++	for i := 0; i < n; i++ {
++		names[i] = fmt.Sprintf("ring%02d", i)
++		if err := fs.Create(names[i]); err != nil {
++			t.Fatal(err)
++		}
++		h, err := fs.Open(names[i])
++		if err != nil {
++			t.Fatal(err)
++		}
++		handles[i] = h
++	}
++	if err := fs.Sync(); err != nil {
++		t.Fatal(err)
++	}
++	dev.fail.Store(true)
++	confirmed := make([]bool, n)
++	var mu sync.Mutex
++	done := make(chan struct{})
++	go func() {
++		defer close(done)
++		for i := 0; i < n; i++ {
++			if _, err := handles[i].WriteAt(blkData(byte(20+i), i+5), 0); err != nil {
++				continue
++			}
++			if err := handles[i].Fsync(); err != nil {
++				continue
++			}
++			mu.Lock()
++			confirmed[i] = true
++			mu.Unlock()
++		}
++	}()
++	timedOut := false
++	select {
++	case <-done:
++	case <-time.After(10 * time.Second):
++		timedOut = true
++	}
++	crashPath := filepath.Join(dir, "ring-crash.img")
++	if _, err := sb.CrashImage(crashPath, 0, false); err != nil {
++		t.Fatal(err)
++	}
++	crashDev, err := blockdev.Open(crashPath)
++	if err != nil {
++		t.Fatal(err)
++	}
++	fs2, err := tarnfs.Mount(crashDev)
++	if err != nil {
++		t.Fatalf("mount after journal wrap: %v", err)
++	}
++	defer fs2.Close()
++	mu.Lock()
++	conf := append([]bool(nil), confirmed...)
++	mu.Unlock()
++	for i := 0; i < n; i++ {
++		if !conf[i] {
++			continue
++		}
++		h, err := fs2.Open(names[i])
++		if err != nil {
++			t.Fatalf("confirmed ring write %d lost after crash: %v", i, err)
++		}
++		expectBlock(t, h, 0, blkData(byte(20+i), i+5), fmt.Sprintf("ring write %d", i))
++	}
++	if timedOut {
++		return
++	}
++	sb.Close()
++}
+diff --git a/internal/fs/fs.go b/internal/fs/fs.go
+index a1f6a77..066c9db 100644
+--- a/internal/fs/fs.go
++++ b/internal/fs/fs.go
+@@ -1,14 +1,25 @@
+ // Package fs implements the TarnFS in-memory filesystem and its write-back
+-// engine. The starter is correct but slow: every write allocates immediately,
+-// every Fsync commits its own transaction with a synchronous checkpoint of the
+-// whole bitmap and the whole inode table, and allocation scans from the head of
+-// the image.
++// engine.
++//
++// The engine keeps three layers of metadata:
++//
++//   - disk: the committed, checkpointed metadata visible to readers.
++//   - live: the committed bitmap plus blocks reserved by staged writes.
++//   - pending: staged changes not yet journaled or committed.
++//
++// A commit detaches the pending layer into a batch, writes the batch's redo
++// records to the journal ring and syncs them once. Only after the frames are
++// durable are the changes published into disk. Checkpoints are written lazily
++// by a background worker and only rewrite the metadata blocks that changed
++// since the previous checkpoint. Concurrent Fsync callers share batches.
+ package fs
+ 
+ import (
++	"encoding/binary"
+ 	"errors"
+ 	"fmt"
+ 	"io"
++	"math/bits"
+ 	"sort"
+ 	"sync"
+ 
+@@ -29,6 +40,12 @@ var (
+ 	ErrIO           = errors.New("tarnfs: device I/O error")
+ )
+ 
++// checkpointLag is the number of uncheckpointed journal frames that wakes the
++// background worker. It is one, so a checkpoint starts after every commit;
++// commits themselves only wait for a checkpoint when the journal ring would
++// otherwise overwrite a frame that recovery still needs.
++const checkpointLag = 1
++
+ // Stat is the committed metadata of one file.
+ type Stat struct {
+ 	Name string
+@@ -86,21 +103,42 @@ type FS struct {
+ 	failed   error
+ 
+ 	// committed metadata (as of appliedLSN)
+-	disk        []inode
+-	diskBitmap  []byte
+-	live        []byte // diskBitmap plus reserved-but-uncommitted blocks
+-	appliedLSN  uint64
+-	stageSeq    uint64
+-	appliedSeq  uint64
+-	ckptLSN     uint64
+-	cpSeq       uint64
+-	dirtyInode  [InodeTableBlocks]bool
+-	dirtyBitmap []bool
++	disk       []inode
++	diskBitmap []byte
++	live       []byte // diskBitmap plus reserved-but-uncommitted blocks
++	appliedLSN uint64
++	stageSeq   uint64
++	appliedSeq uint64
++	ckptLSN    uint64
++	cpSeq      uint64
++
++	// gen stamps every metadata block that is dirty since the last
++	// successful checkpoint. A zero stamp means the block is clean.
++	gen         uint64
++	dirtyInode  [InodeTableBlocks]uint64
++	dirtyBitmap []uint64
++
++	// allocator
++	allocHint uint32
++	freeList  []uint32
++
+ 	// live namespace and staged changes
+ 	names          map[string]uint16
+ 	liveInodes     map[uint16]*liveInode
+ 	pendingCreates map[uint16]string
+ 	pendingDeletes map[uint16]bool
++	pendInodes     map[uint16]bool
++
++	// a detached batch whose frames have not been written yet. It is kept so
++	// that a ring-full checkpoint failure can be retried without losing the
++	// already detach ed staged changes.
++	parked       *batch
++	parkedChunks [][]byte
++
++	cpWake chan struct{}
++	cpStop chan struct{}
++	cpOnce sync.Once
++	cpWG   sync.WaitGroup
+ }
+ 
+ // Format initialises a fresh TarnFS image on dev.
+@@ -148,23 +186,28 @@ func Mount(dev blockdev.Device) (*FS, error) {
+ 		appliedLSN:     last,
+ 		ckptLSN:        bestLSN,
+ 		cpSeq:          bestSeq,
+-		dirtyBitmap:    make([]bool, g.bitmapBlocks),
++		gen:            1,
++		dirtyBitmap:    make([]uint64, g.bitmapBlocks),
+ 		names:          make(map[string]uint16),
+ 		liveInodes:     make(map[uint16]*liveInode),
+ 		pendingCreates: make(map[uint16]string),
+ 		pendingDeletes: make(map[uint16]bool),
++		pendInodes:     make(map[uint16]bool),
+ 	}
+ 	for id := range fs.disk {
+ 		if name := fs.disk[id].Name; name != "" {
+ 			fs.names[name] = uint16(id)
+ 		}
+ 	}
++	// The on-disk metadata may lag behind the replayed journal, so the first
++	// checkpoint after a mount always rewrites the full metadata.
+ 	for i := range fs.dirtyInode {
+-		fs.dirtyInode[i] = true
++		fs.dirtyInode[i] = fs.gen
+ 	}
+ 	for i := range fs.dirtyBitmap {
+-		fs.dirtyBitmap[i] = true
++		fs.dirtyBitmap[i] = fs.gen
+ 	}
++	fs.startCheckpointWorker()
+ 	return fs, nil
+ }
+ 
+@@ -176,7 +219,7 @@ func (fs *FS) dataBit(phys uint32) (uint32, bool) {
+ }
+ 
+ func (fs *FS) markInodeDirtyLocked(id uint16) {
+-	fs.dirtyInode[inodeBlock(id)-InodeTableStart] = true
++	fs.dirtyInode[inodeBlock(id)-InodeTableStart] = fs.gen
+ }
+ 
+ func (fs *FS) markBitmapDirtyLocked(phys uint32) {
+@@ -184,7 +227,7 @@ func (fs *FS) markBitmapDirtyLocked(phys uint32) {
+ 	if !ok {
+ 		return
+ 	}
+-	fs.dirtyBitmap[idx/(BlockSize*8)] = true
++	fs.dirtyBitmap[idx/(BlockSize*8)] = fs.gen
+ }
+ 
+ func (fs *FS) setFailed(err error) {
+@@ -195,12 +238,73 @@ func (fs *FS) setFailed(err error) {
+ 	fs.mu.Unlock()
+ }
+ 
+-// allocBlockLocked returns a free data block, scanning linearly from block 0.
+-func (fs *FS) allocBlockLocked() (uint32, bool) {
+-	for i := uint32(0); i < fs.g.dataBlocks; i++ {
++// findFreeBit returns the first clear bit in [from, to).
++func (fs *FS) findFreeBit(from, to uint32) (uint32, bool) {
++	i := from
++	for i < to {
++		if i&63 == 0 && i+64 <= to {
++			w := binary.LittleEndian.Uint64(fs.live[i>>3:])
++			if w != ^uint64(0) {
++				return i + uint32(bits.TrailingZeros64(^w)), true
++			}
++			i += 64
++			continue
++		}
+ 		if !bitGet(fs.live, i) {
+-			bitSet(fs.live, i)
+-			return fs.g.dataStart + i, true
++			return i, true
++		}
++		i++
++	}
++	return 0, false
++}
++
++func (fs *FS) pushFreeLocked(idx uint32) {
++	if idx < fs.g.dataBlocks {
++		fs.freeList = append(fs.freeList, idx)
++	}
++}
++
++// allocBlockLocked returns a free data block. Freed blocks are reused first;
++// otherwise the bitmap is scanned with a cursor and 64-bit word tests.
++func (fs *FS) allocBlockLocked() (uint32, bool) {
++	for len(fs.freeList) > 0 {
++		last := len(fs.freeList) - 1
++		idx := fs.freeList[last]
++		fs.freeList = fs.freeList[:last]
++		if idx >= fs.g.dataBlocks || bitGet(fs.live, idx) {
++			continue
++		}
++		bitSet(fs.live, idx)
++		fs.allocHint = idx + 1
++		if fs.allocHint >= fs.g.dataBlocks {
++			fs.allocHint = 0
++		}
++		return fs.g.dataStart + idx, true
++	}
++	n := fs.g.dataBlocks
++	if n == 0 {
++		return 0, false
++	}
++	start := fs.allocHint
++	if start >= n {
++		start = 0
++	}
++	if idx, ok := fs.findFreeBit(start, n); ok {
++		bitSet(fs.live, idx)
++		fs.allocHint = idx + 1
++		if fs.allocHint >= n {
++			fs.allocHint = 0
++		}
++		return fs.g.dataStart + idx, true
++	}
++	if start > 0 {
++		if idx, ok := fs.findFreeBit(0, start); ok {
++			bitSet(fs.live, idx)
++			fs.allocHint = idx + 1
++			if fs.allocHint >= n {
++				fs.allocHint = 0
++			}
++			return fs.g.dataStart + idx, true
+ 		}
+ 	}
+ 	return 0, false
+@@ -212,8 +316,11 @@ func (fs *FS) freeLiveBlockLocked(phys uint32) {
+ 	if !ok {
+ 		return
+ 	}
+-	bitClear(fs.live, idx)
+-	fs.releaseBlock(phys)
++	if bitGet(fs.live, idx) {
++		bitClear(fs.live, idx)
++		fs.pushFreeLocked(idx)
++		fs.releaseBlock(phys)
++	}
+ }
+ 
+ // freeCommittedLocked releases a block that a committed transaction freed.
+@@ -222,30 +329,23 @@ func (fs *FS) freeCommittedLocked(phys uint32) {
+ 	if !ok {
+ 		return
+ 	}
++	wasLive := bitGet(fs.live, idx)
+ 	bitClear(fs.live, idx)
+-	bitClear(fs.diskBitmap, idx)
+-	fs.markBitmapDirtyLocked(phys)
+-	fs.releaseBlock(phys)
++	if bitGet(fs.diskBitmap, idx) {
++		bitClear(fs.diskBitmap, idx)
++		fs.markBitmapDirtyLocked(phys)
++	}
++	if wasLive {
++		fs.pushFreeLocked(idx)
++		fs.releaseBlock(phys)
++	}
+ }
+ 
+ // releaseBlock is the allocator hook for blocks returned to the free pool.
+ func (fs *FS) releaseBlock(phys uint32) {}
+ 
+ func (fs *FS) hasPendingLocked() bool {
+-	if len(fs.pendingCreates) > 0 || len(fs.pendingDeletes) > 0 {
+-		return true
+-	}
+-	for _, li := range fs.liveInodes {
+-		if li.deleted || li.pendMax > 0 {
+-			return true
+-		}
+-		for i := 0; i < DirectBlocks; i++ {
+-			if li.pendSet[i] {
+-				return true
+-			}
+-		}
+-	}
+-	return false
++	return len(fs.pendingCreates) > 0 || len(fs.pendingDeletes) > 0 || len(fs.pendInodes) > 0
+ }
+ 
+ func sortedUint16Keys[V any](m map[uint16]V) []int {
+@@ -257,8 +357,13 @@ func sortedUint16Keys[V any](m map[uint16]V) []int {
+ 	return keys
+ }
+ 
+-// detachLocked removes every staged change from the live state and returns a
+-// batch that can be journaled and applied later.
++// detachLocked removes every staged change from the pending layer and returns
++// a batch that can be journaled and published later.
++//
++// Records within one change are ordered so that any prefix of the journal is
++// still consistent: a new allocation is marked before its mapping is
++// installed, the old block is freed only after the mapping moved, and a
++// deleted inode is removed before its blocks are returned.
+ func (fs *FS) detachLocked() *batch {
+ 	b := &batch{covered: fs.stageSeq}
+ 	for _, id := range sortedUint16Keys(fs.pendingCreates) {
+@@ -275,28 +380,23 @@ func (fs *FS) detachLocked() *batch {
+ 		uid := uint16(id)
+ 		delete(fs.pendingDeletes, uid)
+ 		b.deletes = append(b.deletes, deleteChange{id: uid})
++		b.records = append(b.records, journal.Record{Kind: journal.RecDelete, Inode: uid})
+ 		for _, phys := range fs.disk[uid].Blocks {
+ 			if phys != 0 {
+ 				b.records = append(b.records, journal.Record{Kind: journal.RecFree, Phys: phys})
+ 			}
+ 		}
+-		b.records = append(b.records, journal.Record{Kind: journal.RecDelete, Inode: uid})
+ 		if li := fs.liveInodes[uid]; li != nil {
+ 			li.deleted = true
+ 		}
+ 	}
+-	liveIDs := make([]int, 0, len(fs.liveInodes))
+-	for id := range fs.liveInodes {
+-		liveIDs = append(liveIDs, int(id))
+-	}
+-	sort.Ints(liveIDs)
+-	for _, id := range liveIDs {
++	for _, id := range sortedUint16Keys(fs.pendInodes) {
+ 		uid := uint16(id)
++		delete(fs.pendInodes, uid)
+ 		li := fs.liveInodes[uid]
+ 		if li == nil || li.deleted {
+ 			continue
+ 		}
+-		changed := false
+ 		for l := 0; l < DirectBlocks; l++ {
+ 			if !li.pendSet[l] {
+ 				continue
+@@ -306,12 +406,11 @@ func (fs *FS) detachLocked() *batch {
+ 			li.pendSet[l] = false
+ 			li.pendBlocks[l] = 0
+ 			b.maps = append(b.maps, mapChange{id: uid, logical: uint8(l), newPhys: newPhys, oldPhys: oldPhys})
+-			b.records = append(b.records, journal.Record{Kind: journal.RecMapSet, Inode: uid, Logical: uint8(l), Phys: newPhys})
+ 			b.records = append(b.records, journal.Record{Kind: journal.RecAlloc, Phys: newPhys})
++			b.records = append(b.records, journal.Record{Kind: journal.RecMapSet, Inode: uid, Logical: uint8(l), Phys: newPhys})
+ 			if oldPhys != 0 {
+ 				b.records = append(b.records, journal.Record{Kind: journal.RecFree, Phys: oldPhys})
+ 			}
+-			changed = true
+ 		}
+ 		if li.pendMax > 0 {
+ 			newSize := fs.disk[uid].Size
+@@ -323,15 +422,17 @@ func (fs *FS) detachLocked() *batch {
+ 				b.sizes = append(b.sizes, sizeChange{id: uid, size: newSize})
+ 				b.records = append(b.records, journal.Record{Kind: journal.RecSize, Inode: uid, Size: newSize})
+ 			}
+-			changed = true
+ 		}
+-		_ = changed
+ 	}
+ 	return b
+ }
+ 
+ // applyBatchLocked publishes a durable batch into the committed state.
+ func (fs *FS) applyBatchLocked(b *batch, lastLSN uint64) {
++	fs.gen++
++	if fs.gen == 0 {
++		fs.gen = 1
++	}
+ 	for _, c := range b.creates {
+ 		fs.disk[c.id] = inode{Name: c.name}
+ 		fs.markInodeDirtyLocked(c.id)
+@@ -370,76 +471,72 @@ func (fs *FS) applyBatchLocked(b *batch, lastLSN uint64) {
+ 	fs.appliedLSN = lastLSN
+ }
+ 
+-func (fs *FS) writeFrame(lsn uint64, payload []byte) error {
+-	frame, err := journal.EncodeFrame(lsn, payload)
+-	if err != nil {
+-		return err
+-	}
+-	off := journal.SlotOffset(fs.g.journalStart, lsn)
+-	if err := writeFullAt(fs.dev, frame, off); err != nil {
+-		return fmt.Errorf("%w: %v", ErrIO, err)
++func (fs *FS) signalCheckpoint() {
++	if fs.cpWake == nil {
++		return
+ 	}
+-	if err := fs.dev.Sync(); err != nil {
+-		return fmt.Errorf("%w: %v", ErrIO, err)
++	select {
++	case fs.cpWake <- struct{}{}:
++	default:
+ 	}
+-	return nil
+ }
+ 
+-// commitRound journals and publishes one batch of staged changes, then
+-// checkpoints synchronously. Concurrent callers are serialised.
+-func (fs *FS) commitRound() error {
+-	fs.commitMu.Lock()
+-	defer fs.commitMu.Unlock()
+-	fs.mu.Lock()
+-	if fs.closed {
+-		fs.mu.Unlock()
+-		return ErrClosed
+-	}
+-	if fs.failed != nil {
+-		err := fs.failed
+-		fs.mu.Unlock()
+-		return err
+-	}
+-	if !fs.hasPendingLocked() {
+-		fs.mu.Unlock()
+-		return nil
+-	}
+-	b := fs.detachLocked()
+-	lsn := fs.appliedLSN + 1
+-	fs.mu.Unlock()
++func (fs *FS) startCheckpointWorker() {
++	fs.cpWake = make(chan struct{}, 1)
++	fs.cpStop = make(chan struct{})
++	fs.cpWG.Add(1)
++	go fs.checkpointLoop()
++}
+ 
+-	chunks, err := journal.EncodeChunks(b.records)
+-	if err != nil {
+-		fs.setFailed(err)
+-		return err
+-	}
+-	if len(chunks) == 0 {
+-		return nil
+-	}
+-	for _, payload := range chunks {
+-		if err := fs.writeFrame(lsn, payload); err != nil {
+-			fs.setFailed(err)
+-			return err
++func (fs *FS) stopCheckpointWorker() {
++	fs.cpOnce.Do(func() {
++		if fs.cpStop != nil {
++			close(fs.cpStop)
+ 		}
+-		lsn++
++	})
++	if fs.cpStop != nil {
++		fs.cpWG.Wait()
+ 	}
+-	last := lsn - 1
+-	fs.mu.Lock()
+-	fs.applyBatchLocked(b, last)
+-	fs.mu.Unlock()
+-	if err := fs.checkpointOnce(); err != nil {
+-		fs.setFailed(err)
+-		return err
++}
++
++func (fs *FS) checkpointLoop() {
++	defer fs.cpWG.Done()
++	for {
++		select {
++		case <-fs.cpStop:
++			return
++		case <-fs.cpWake:
++		}
++		for {
++			select {
++			case <-fs.cpStop:
++				return
++			default:
++			}
++			fs.mu.Lock()
++			lag := fs.appliedLSN - fs.ckptLSN
++			stop := fs.closed || fs.failed != nil
++			fs.mu.Unlock()
++			if stop || lag < checkpointLag {
++				break
++			}
++			if err := fs.checkpointOnce(); err != nil {
++				// A failed opportunistic checkpoint is retried on the next
++				// commit signal or explicitly by Sync. Commits that need the
++				// journal ring space retry synchronously.
++				break
++			}
++		}
+ 	}
+-	return nil
+ }
+ 
+-// checkpointOnce writes the whole inode table and the whole bitmap, then the
+-// checkpoint slot, syncing after each stage. The starter always checkpoints
+-// the complete metadata even when one block changed.
++// checkpointOnce writes the metadata blocks dirtied since the previous
++// checkpoint plus a new checkpoint slot. Blocks modified after the snapshot is
++// taken keep their dirty stamp and are written by the next checkpoint.
+ func (fs *FS) checkpointOnce() error {
+ 	fs.cpMu.Lock()
+ 	defer fs.cpMu.Unlock()
++
+ 	fs.mu.Lock()
+ 	target := fs.appliedLSN
+ 	if target == fs.ckptLSN {
+@@ -447,20 +544,45 @@ func (fs *FS) checkpointOnce() error {
+ 		return nil
+ 	}
+ 	seq := fs.cpSeq + 1
+-	inodeBytes := make([]byte, InodeTableBlocks*BlockSize)
+-	for id := 0; id < InodeCount; id++ {
+-		encodeInode(fs.disk[id], inodeBytes[id*InodeSize:(id+1)*InodeSize])
++
++	var inodeBlocks []int
++	var inodeGens []uint64
++	var inodeData [][]byte
++	for b := 0; b < InodeTableBlocks; b++ {
++		if fs.dirtyInode[b] == 0 {
++			continue
++		}
++		buf := make([]byte, BlockSize)
++		base := b * (BlockSize / InodeSize)
++		for j := 0; j < BlockSize/InodeSize; j++ {
++			encodeInode(fs.disk[base+j], buf[j*InodeSize:(j+1)*InodeSize])
++		}
++		inodeBlocks = append(inodeBlocks, b)
++		inodeGens = append(inodeGens, fs.dirtyInode[b])
++		inodeData = append(inodeData, buf)
++	}
++	var bmpBlocks []int
++	var bmpGens []uint64
++	var bmpData [][]byte
++	for b := 0; b < len(fs.dirtyBitmap); b++ {
++		if fs.dirtyBitmap[b] == 0 {
++			continue
++		}
++		cp := make([]byte, BlockSize)
++		copy(cp, fs.diskBitmap[b*BlockSize:(b+1)*BlockSize])
++		bmpBlocks = append(bmpBlocks, b)
++		bmpGens = append(bmpGens, fs.dirtyBitmap[b])
++		bmpData = append(bmpData, cp)
+ 	}
+-	bitmap := append([]byte(nil), fs.diskBitmap...)
+ 	fs.mu.Unlock()
+ 
+-	for b := 0; b < InodeTableBlocks; b++ {
+-		if err := writeFullAt(fs.dev, inodeBytes[b*BlockSize:(b+1)*BlockSize], int64(InodeTableStart+b)*BlockSize); err != nil {
++	for i, b := range inodeBlocks {
++		if err := writeFullAt(fs.dev, inodeData[i], int64(InodeTableStart+b)*BlockSize); err != nil {
+ 			return fmt.Errorf("%w: %v", ErrIO, err)
+ 		}
+ 	}
+-	for b := 0; b < len(bitmap)/BlockSize; b++ {
+-		if err := writeFullAt(fs.dev, bitmap[b*BlockSize:(b+1)*BlockSize], int64(BitmapStart+b)*BlockSize); err != nil {
++	for i, b := range bmpBlocks {
++		if err := writeFullAt(fs.dev, bmpData[i], int64(BitmapStart+b)*BlockSize); err != nil {
+ 			return fmt.Errorf("%w: %v", ErrIO, err)
+ 		}
+ 	}
+@@ -473,13 +595,174 @@ func (fs *FS) checkpointOnce() error {
+ 	if err := fs.dev.Sync(); err != nil {
+ 		return fmt.Errorf("%w: %v", ErrIO, err)
+ 	}
++
+ 	fs.mu.Lock()
++	for i, b := range inodeBlocks {
++		if fs.dirtyInode[b] == inodeGens[i] {
++			fs.dirtyInode[b] = 0
++		}
++	}
++	for i, b := range bmpBlocks {
++		if fs.dirtyBitmap[b] == bmpGens[i] {
++			fs.dirtyBitmap[b] = 0
++		}
++	}
+ 	fs.ckptLSN = target
+ 	fs.cpSeq = seq
+ 	fs.mu.Unlock()
+ 	return nil
+ }
+ 
++// ensureCheckpoint advances the durable checkpoint to at least need.
++func (fs *FS) ensureCheckpoint(need uint64) error {
++	for {
++		fs.mu.Lock()
++		if fs.ckptLSN >= need {
++			fs.mu.Unlock()
++			return nil
++		}
++		if fs.failed != nil {
++			err := fs.failed
++			fs.mu.Unlock()
++			return err
++		}
++		fs.mu.Unlock()
++		if err := fs.checkpointOnce(); err != nil {
++			return err
++		}
++	}
++}
++
++// commitOneLocked journals and publishes one batch. commitMu must be held.
++// Detected changes are kept in fs.parked until their frames are durable so a
++// failure while making journal ring space never drops a staged mutation.
++func (fs *FS) commitOneLocked() error {
++	for {
++		fs.mu.Lock()
++		if fs.closed {
++			fs.mu.Unlock()
++			return ErrClosed
++		}
++		if fs.failed != nil {
++			err := fs.failed
++			fs.mu.Unlock()
++			return err
++		}
++		if fs.parked == nil {
++			if !fs.hasPendingLocked() {
++				fs.mu.Unlock()
++				return nil
++			}
++			b := fs.detachLocked()
++			fs.parked = b
++			fs.mu.Unlock()
++			chunks, err := journal.EncodeChunks(b.records)
++			if err != nil {
++				fs.setFailed(err)
++				return err
++			}
++			fs.mu.Lock()
++			fs.parkedChunks = chunks
++			fs.mu.Unlock()
++			continue
++		}
++		b := fs.parked
++		chunks := fs.parkedChunks
++		lsn := fs.appliedLSN + 1
++		ckpt := fs.ckptLSN
++		fs.mu.Unlock()
++
++		last := lsn + uint64(len(chunks)) - 1
++		if last >= journal.Slots {
++			// Writing frame last may overwrite the slot of frame last-Slots.
++			// That is only safe once a checkpoint covers it.
++			need := last - journal.Slots
++			if ckpt < need {
++				if err := fs.ensureCheckpoint(need); err != nil {
++					return err
++				}
++			}
++		}
++
++		for i, payload := range chunks {
++			lsnOf := lsn + uint64(i)
++			frame, err := journal.EncodeFrame(lsnOf, payload)
++			if err != nil {
++				fs.setFailed(err)
++				return err
++			}
++			if err := writeFullAt(fs.dev, frame, journal.SlotOffset(fs.g.journalStart, lsnOf)); err != nil {
++				e := fmt.Errorf("%w: %v", ErrIO, err)
++				fs.setFailed(e)
++				return e
++			}
++		}
++		if err := fs.dev.Sync(); err != nil {
++			e := fmt.Errorf("%w: %v", ErrIO, err)
++			fs.setFailed(e)
++			return e
++		}
++
++		fs.mu.Lock()
++		fs.applyBatchLocked(b, last)
++		fs.parked = nil
++		fs.parkedChunks = nil
++		fs.mu.Unlock()
++		fs.signalCheckpoint()
++		return nil
++	}
++}
++
++// commitFor journals staged changes until the mutation with sequence target
++// is covered. Callers that already became durable while waiting for the commit
++// lock return immediately instead of picking up unrelated changes.
++func (fs *FS) commitFor(target uint64) error {
++	fs.commitMu.Lock()
++	defer fs.commitMu.Unlock()
++	fs.mu.Lock()
++	if fs.closed {
++		fs.mu.Unlock()
++		return ErrClosed
++	}
++	if fs.failed != nil {
++		err := fs.failed
++		fs.mu.Unlock()
++		return err
++	}
++	if fs.appliedSeq >= target {
++		fs.mu.Unlock()
++		return nil
++	}
++	fs.mu.Unlock()
++	return fs.commitOneLocked()
++}
++
++// syncLocked commits every staged change and checkpoints them. commitMu must
++// be held.
++func (fs *FS) syncLocked() error {
++	for {
++		fs.mu.Lock()
++		if fs.closed {
++			fs.mu.Unlock()
++			return ErrClosed
++		}
++		if fs.failed != nil {
++			err := fs.failed
++			fs.mu.Unlock()
++			return err
++		}
++		work := fs.parked != nil || fs.hasPendingLocked()
++		fs.mu.Unlock()
++		if !work {
++			break
++		}
++		if err := fs.commitOneLocked(); err != nil {
++			return err
++		}
++	}
++	return fs.checkpointOnce()
++}
++
+ // Create stages a new empty file. It becomes durable with the next commit.
+ func (fs *FS) Create(name string) error {
+ 	if !validName(name) {
+@@ -504,6 +787,14 @@ func (fs *FS) Create(name string) error {
+ 		if _, pending := fs.pendingCreates[uint16(i)]; pending {
+ 			continue
+ 		}
++		if _, pending := fs.pendingDeletes[uint16(i)]; pending {
++			continue
++		}
++		if li := fs.liveInodes[uint16(i)]; li != nil {
++			if li.deleted || li.created {
++				continue
++			}
++		}
+ 		id = i
+ 		break
+ 	}
+@@ -537,6 +828,7 @@ func (fs *FS) Remove(name string) error {
+ 	li := fs.liveInodes[uid]
+ 	if _, uncommitted := fs.pendingCreates[uid]; uncommitted && fs.disk[uid].Name == "" {
+ 		delete(fs.pendingCreates, uid)
++		delete(fs.pendInodes, uid)
+ 		if li != nil {
+ 			for l := 0; l < DirectBlocks; l++ {
+ 				if li.pendSet[l] {
+@@ -562,6 +854,7 @@ func (fs *FS) Remove(name string) error {
+ 		}
+ 	}
+ 	li.pendMax = 0
++	delete(fs.pendInodes, uid)
+ 	fs.pendingDeletes[uid] = true
+ 	fs.stageSeq++
+ 	return nil
+@@ -652,6 +945,7 @@ func (fs *FS) writeAt(id uint16, p []byte, off int64) (int, error) {
+ 	}
+ 	li.pendBlocks[logical] = phys
+ 	li.pendSet[logical] = true
++	fs.pendInodes[id] = true
+ 	sz := uint64(off + BlockSize)
+ 	if sz > li.pendMax {
+ 		li.pendMax = sz
+@@ -740,17 +1034,21 @@ func (fs *FS) fsync(id uint16) error {
+ 	fs.mu.Unlock()
+ 	for {
+ 		fs.mu.Lock()
++		if fs.closed {
++			fs.mu.Unlock()
++			return ErrClosed
++		}
+ 		if fs.failed != nil {
+ 			err := fs.failed
+ 			fs.mu.Unlock()
+ 			return err
+ 		}
+-		applied := fs.appliedSeq
+-		fs.mu.Unlock()
+-		if applied >= target {
++		if fs.appliedSeq >= target {
++			fs.mu.Unlock()
+ 			return nil
+ 		}
+-		if err := fs.commitRound(); err != nil {
++		fs.mu.Unlock()
++		if err := fs.commitFor(target); err != nil {
+ 			return err
+ 		}
+ 	}
+@@ -774,47 +1072,30 @@ func (fs *FS) inodeWritableLocked(id uint16) bool {
+ 
+ // Sync commits all staged changes and waits for them to be checkpointed.
+ func (fs *FS) Sync() error {
+-	for {
+-		fs.mu.Lock()
+-		if fs.closed {
+-			fs.mu.Unlock()
+-			return ErrClosed
+-		}
+-		if fs.failed != nil {
+-			err := fs.failed
+-			fs.mu.Unlock()
+-			return err
+-		}
+-		pending := fs.hasPendingLocked()
+-		fs.mu.Unlock()
+-		if !pending {
+-			break
+-		}
+-		if err := fs.commitRound(); err != nil {
+-			return err
+-		}
+-	}
+-	return fs.checkpointOnce()
++	fs.commitMu.Lock()
++	defer fs.commitMu.Unlock()
++	return fs.syncLocked()
+ }
+ 
+ // Close commits, checkpoints, then closes the device.
+ func (fs *FS) Close() error {
++	fs.commitMu.Lock()
+ 	fs.mu.Lock()
+ 	if fs.closed {
+ 		fs.mu.Unlock()
++		fs.commitMu.Unlock()
+ 		return nil
+ 	}
+ 	fs.mu.Unlock()
+-	if err := fs.Sync(); err != nil {
++	if err := fs.syncLocked(); err != nil {
++		fs.commitMu.Unlock()
+ 		return err
+ 	}
+ 	fs.mu.Lock()
+-	if fs.closed {
+-		fs.mu.Unlock()
+-		return nil
+-	}
+ 	fs.closed = true
+ 	fs.mu.Unlock()
++	fs.commitMu.Unlock()
++	fs.stopCheckpointWorker()
+ 	return fs.dev.Close()
+ }
+ 

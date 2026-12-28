@@ -1,0 +1,47 @@
+{
+  "all_caught": true,
+  "mutants": [
+    {
+      "id": "m1-no-sync",
+      "name": "Fsync returns before the journal frame is durable: commit and checkpoint skip the device Sync barrier",
+      "caught": true,
+      "patch": "m1-no-sync.patch",
+      "digest_after": "acff46c82feb",
+      "failed_by": [
+        "TestHiddenCrashAtEveryWriteBoundary",
+        "TestHiddenDataIntegrityUnderChurn",
+        "TestHiddenDurabilityBarrier",
+        "TestHiddenFreshRandomWorkload",
+        "TestHiddenFsyncDuringBackgroundFlush",
+        "TestHiddenGroupCommitCounts",
+        "TestHiddenRecoveryIdempotent",
+        "TestHiddenRingReuseWaitsForCheckpoint"
+      ]
+    },
+    {
+      "id": "m2-uncommitted-visible",
+      "name": "Readers observe the staged block mapping and size before the commit that owns them is durable",
+      "caught": true,
+      "patch": "m2-uncommitted-visible.patch",
+      "digest_after": "b8bc3037ae86",
+      "failed_by": [
+        "TestHiddenFormatAndCRUD",
+        "TestHiddenReadSeesCommittedGenerationOnly"
+      ]
+    },
+    {
+      "id": "m3-ring-overwrite",
+      "name": "The journal ring overwrites a slot before a checkpoint covering lsn-64 is durable",
+      "caught": true,
+      "patch": "m3-ring-overwrite.patch",
+      "digest_after": "507227a47c49",
+      "failed_by": [
+        "TestHiddenRingReuseWaitsForCheckpoint"
+      ]
+    }
+  ],
+  "starter_hidden_exit": 0,
+  "starter_hidden_failed": null,
+  "starter_hidden_log_tail": "omWorkload\\n\"}\n{\"Time\":\"2026-12-28T21:17:19.58523653Z\",\"Action\":\"output\",\"Package\":\"tarnfs\",\"Test\":\"TestHiddenFreshRandomWorkload\",\"Output\":\"--- PASS: TestHiddenFreshRandomWorkload (1.69s)\\n\"}\n{\"Time\":\"2026-12-28T21:17:19.585333603Z\",\"Action\":\"pass\",\"Package\":\"tarnfs\",\"Test\":\"TestHiddenFreshRandomWorkload\",\"Elapsed\":1.69}\n{\"Time\":\"2026-12-28T21:17:19.585349626Z\",\"Action\":\"run\",\"Package\":\"tarnfs\",\"Test\":\"TestHiddenRaceGroupCommit\"}\n{\"Time\":\"2026-12-28T21:17:19.585353242Z\",\"Action\":\"output\",\"Package\":\"tarnfs\",\"Test\":\"TestHiddenRaceGroupCommit\",\"Output\":\"=== RUN   TestHiddenRaceGroupCommit\\n\"}\n{\"Time\":\"2026-12-28T21:17:22.665118812Z\",\"Action\":\"output\",\"Package\":\"tarnfs\",\"Test\":\"TestHiddenRaceGroupCommit\",\"Output\":\"--- PASS: TestHiddenRaceGroupCommit (3.08s)\\n\"}\n{\"Time\":\"2026-12-28T21:17:22.665214705Z\",\"Action\":\"pass\",\"Package\":\"tarnfs\",\"Test\":\"TestHiddenRaceGroupCommit\",\"Elapsed\":3.08}\n{\"Time\":\"2026-12-28T21:17:22.665230712Z\",\"Action\":\"output\",\"Package\":\"tarnfs\",\"Output\":\"PASS\\n\"}\n{\"Time\":\"2026-12-28T21:17:22.669542336Z\",\"Action\":\"output\",\"Package\":\"tarnfs\",\"Output\":\"ok  \\ttarnfs\\t21.180s\\n\"}\n{\"Time\":\"2026-12-28T21:17:22.669677335Z\",\"Action\":\"pass\",\"Package\":\"tarnfs\",\"Elapsed\":21.181}",
+  "starter_passes": true
+}

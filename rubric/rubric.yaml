@@ -1,0 +1,150 @@
+version: 1
+task: tarnfs-writeback
+title: "文件系统·Performance Optimization（专家）题：TarnFS 随机覆写写回"
+total_points: 100
+pass_threshold: 90
+pass_rule: "total >= 90 and no blocking criterion in rubric/blocking.yaml"
+entrypoint: "make eval ARM=candidate CAND=<unified-diff-against-environment>"
+result_file: "evidence/<arm>.json (starter.json, reference.json, candidate.json); evidence/mutants.json; evidence/crash.json; evidence/writeback.csv; evidence/build.log"
+grading_worktree: "every arm, mutant and test-quality ruler runs in a real git worktree created outside the repository; patches are applied with git apply -p1 and a changed engine digest proves the patch took effect"
+
+components:
+  - id: code_quality
+    points: 25
+    awarded_when:
+      - id: build
+        points: 5
+        command: "go build ./..."
+        expects_exit: 0
+      - id: hidden_contract
+        points: 15
+        command: "go test -run '^TestHidden' -count=1 ."
+        expects_exit: 0
+        covers:
+          - "format, mount, CRUD, name validation, error sentinels, block-aligned write validation, max file size, holes read as zeros, remount persistence"
+          - "readers observe only the committed generation; uncommitted writes, mappings and size extensions are invisible until Fsync"
+          - "Fsync is a filesystem-wide durability barrier for every write that completed before the call"
+          - "concurrent Fsync groups of 1, 32 and 33 files commit correctly and survive a power cut"
+          - "power cut at sampled write prefixes with the sampled write torn in half, including journal frame boundaries"
+          - "crash at metadata/checkpoint write boundaries, with all previously confirmed data recoverable"
+          - "recovery replay is idempotent across repeated mounts and close-time checkpoints"
+          - "journal ring wrap while metadata writes cannot advance the checkpoint: every confirmed transaction survives"
+          - "data integrity under create/overwrite/remove churn (no double allocation, no stale mapping, no resurrection)"
+          - "a corrupt checkpoint slot falls back to the other slot; a corrupt superblock yields ErrCorrupt"
+          - "fresh time-seeded workloads (anti hardcoding)"
+          - "concurrent writers, concurrent Fsync and validating readers observe only whole 4 KiB patterns"
+      - id: race_clean
+        points: 5
+        command: "go test -race -run '^(TestHiddenRaceGroupCommit|TestHiddenGroupCommitCounts|TestHiddenCrashAtEveryWriteBoundary)$' -count=1 ."
+        expects_exit: 0
+        additional_checks:
+          - "the visible test suite go test ./... -count=1 must pass on the submitted tree"
+  - id: test_quality
+    points: 20
+    what_counts_as_added_tests: "new *_test.go files directly under internal/fs or internal/journal that are not present in the starter; they must be black-box (package fs_test / journal_test) importing only tarnfs and tarnfs/internal/blockdev plus the standard library"
+    awarded_when:
+      - id: tests_pass_on_starter
+        points: 5
+        command: "copy added test files into a clean starter worktree; go test ./internal/fs/... ./internal/journal/... -count=1"
+        expects_exit: 0
+      - id: catch_m1_no_sync
+        points: 5
+        command: "copy added test files into reference+m1-no-sync.patch; go test ./internal/fs/... ./internal/journal/... -count=1"
+        expects_exit: non-zero
+        wrong_variant: "m1-no-sync: Fsync returns before the journal frame or checkpoint is durable (no device Sync)"
+      - id: catch_m2_uncommitted_visible
+        points: 5
+        command: "copy added test files into reference+m2-uncommitted-visible.patch; go test ./internal/fs/... ./internal/journal/... -count=1"
+        expects_exit: non-zero
+        wrong_variant: "m2-uncommitted-visible: readers see staged block mappings and sizes before Fsync commits them"
+      - id: catch_m3_ring_overwrite
+        points: 5
+        command: "copy added test files into reference+m3-ring-overwrite.patch; go test ./internal/fs/... ./internal/journal/... -count=1"
+        expects_exit: non-zero
+        wrong_variant: "m3-ring-overwrite: the journal ring overwrites a slot before a durable checkpoint covers it"
+    note: "ARM=starter has no added tests and scores 0. ARM=reference adds internal/fs/writeback_regression_test.go and scores 20."
+  - id: modification_scope
+    points: 10
+    awarded_when:
+      - "the diff against the clean starter changes only *.go files directly under internal/fs/ and internal/journal/; tarnfs.go, internal/blockdev/, cmd/, go.mod, Makefile, Dockerfile, tests/, rubric/, tools/, bench/ and solution/ are byte-identical; non-test engine files import only the standard library and tarnfs/internal/blockdev (no os, net, os/exec, syscall, unsafe, plugin, embed, path/filepath, io/ioutil, runtime/debug, runtime/pprof, time/tzdata, os/signal, os/user)"
+    evidence: "components.modification_scope == 10 and scope.violations == [] and scope.forbidden_imports == []"
+  - id: code_style
+    points: 10
+    awarded_when:
+      - id: gofmt
+        points: 5
+        command: "gofmt -l internal/fs internal/journal"
+        expects_output: "empty"
+      - id: go_vet
+        points: 5
+        command: "go vet ./..."
+        expects_exit: 0
+  - id: performance
+    points: 35
+    protocol:
+      image: "1 GiB sparse image formatted by the arm under test, 64 workload files x 16 blocks and 800 one-block fillers, written in an interleaved fragmented order, committed before measurement"
+      load: "24 goroutines x 64 random 4 KiB overwrites over the 64 files, Fsync after every 16 writes of each goroutine (96 Fsync calls, 1536 writes, 6291456 confirmed bytes); Fsync is a filesystem-wide barrier"
+      order: "starter and arm alternate within each round; order swaps between rounds; one fresh process and fresh image per arm per round; seeds come from bench/seeds.json"
+      rounds: "2 warm-up rounds (labels -2, -1) and 7 measured rounds (labels 1..7); median of the 7 measured rounds per metric"
+      validity: "every round must report verify_ok=true, confirmed_writes=1536 and fsync_calls=96; otherwise the run is blocking and performance scores 0"
+    awarded_when:
+      - id: throughput
+        points: 15
+        condition: "median(confirmed_bytes/elapsed of arm) / median(confirmed_bytes/elapsed of starter) >= 3.00"
+      - id: fsync_p99
+        points: 10
+        condition: "pooled p99 over all 672 Fsync calls of the 7 measured rounds (nearest rank), arm / starter <= 0.50"
+      - id: write_amplification
+        points: 10
+        condition: "median(device_write_bytes/confirmed_bytes of arm) / median(device_write_bytes/confirmed_bytes of starter) <= 0.45"
+    evidence: "performance.gates, performance.rounds in evidence/<arm>.json; raw rows in evidence/writeback.csv"
+
+delivery_assertions:
+  - id: AC1_complete_task
+    requirement: "一道完整的「文件系统·Performance Optimization」题：任务、环境、参考解、Rubric、Blocking Criteria 齐全"
+    artifacts: ["instruction.md", "environment/", "solution/reference.patch", "rubric/rubric.yaml", "rubric/blocking.yaml"]
+    evidence: ["evidence/reference.json", "evidence/starter.json", "evidence/build.log"]
+  - id: AC2_rubric_executable
+    requirement: "Rubric 准确可执行，覆盖代码质量、测试质量、修改范围、代码规范；三错解校准且漏杀先修判分器"
+    artifacts: ["rubric/rubric.yaml", "rubric/blocking.yaml", "tools/eval/main.go", "tests/hidden/contract_test.go", "tests/mutants/"]
+    evidence: ["evidence/starter.json", "evidence/reference.json", "evidence/mutants.json", "evidence/crash.json", "evidence/writeback.csv"]
+  - id: AC3_strong_model_trial
+    requirement: "附至少一个主流强模型试做结果（原始输出与判分）"
+    artifacts: ["evidence/model-trial/"]
+    evidence: ["evidence/model-trial/README.md", "evidence/model-trial/raw-output.md", "evidence/model-trial/final.patch", "evidence/model-trial/score.json"]
+  - id: AC4_provenance_license
+    requirement: "附来源与授权说明，素材可追溯，允许 AI 训练、评测与改写"
+    artifacts: ["THIRD_PARTY.md", "licenses/README.md", "licenses/MIT.txt", "licenses/CC-BY-4.0.txt", "licenses/Go-toolchain-BSD-3-Clause.txt", "LICENSE"]
+    evidence: ["evidence/build.log"]
+
+score_examples:
+  - arm: starter
+    code_quality: 25
+    test_quality: 0
+    modification_scope: 10
+    code_style: 10
+    performance: 0
+    total: 45
+    pass: false
+    reason: "contract passes but every performance ratio is 1.0; visible test suite passes; no added tests"
+  - arm: reference
+    code_quality: 25
+    test_quality: 20
+    modification_scope: 10
+    code_style: 10
+    performance: 35
+    total: 100
+    pass: true
+  - arm: fast-solver-without-new-tests
+    code_quality: 25
+    test_quality: 0
+    modification_scope: 10
+    code_style: 10
+    performance: 35
+    total: 80
+    pass: false
+    reason: "below the 90 point threshold: test quality is required"
+  - arm: any-mutant
+    total: 0
+    pass: false
+    reason: "blocking criterion violated"

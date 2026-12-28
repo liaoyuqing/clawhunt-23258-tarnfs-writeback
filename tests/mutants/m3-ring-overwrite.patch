@@ -1,0 +1,36 @@
+diff --git a/internal/fs/fs.go b/internal/fs/fs.go
+index 6807952..b1c5b24 100644
+--- a/internal/fs/fs.go
++++ b/internal/fs/fs.go
+@@ -510,21 +510,9 @@ func (fs *FS) writeFrame(lsn uint64, payload []byte) error {
+ // waitForSlot blocks until the journal slot that lsn will overwrite is no
+ // longer needed by recovery: a checkpoint covering lsn-Slots must be durable.
+ func (fs *FS) waitForSlot(lsn uint64) error {
+-	fs.mu.Lock()
+-	defer fs.mu.Unlock()
+-	for lsn > fs.ckptLSN+uint64(journal.Slots) {
+-		if fs.closed {
+-			return ErrClosed
+-		}
+-		if fs.failed != nil {
+-			return fs.failed
+-		}
+-		select {
+-		case fs.cpSignal <- struct{}{}:
+-		default:
+-		}
+-		fs.cpCond.Wait()
+-	}
++	// The variant ignores checkpoint progress and may overwrite a ring slot
++	// whose frame has not been checkpointed yet.
++	_ = lsn
+ 	return nil
+ }
+ 
+@@ -1118,4 +1106,4 @@ func (f *File) Close() error {
+ 	defer f.mu.Unlock()
+ 	f.closed = true
+ 	return nil
+-}
++}
+\ No newline at end of file

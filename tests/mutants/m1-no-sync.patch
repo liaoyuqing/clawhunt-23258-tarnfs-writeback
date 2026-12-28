@@ -1,0 +1,39 @@
+diff --git a/internal/fs/fs.go b/internal/fs/fs.go
+index 6807952..f044707 100644
+--- a/internal/fs/fs.go
++++ b/internal/fs/fs.go
+@@ -501,9 +501,6 @@ func (fs *FS) writeFrame(lsn uint64, payload []byte) error {
+ 	if err := writeFullAt(fs.dev, frame, off); err != nil {
+ 		return fmt.Errorf("%w: %v", ErrIO, err)
+ 	}
+-	if err := fs.dev.Sync(); err != nil {
+-		return fmt.Errorf("%w: %v", ErrIO, err)
+-	}
+ 	return nil
+ }
+ 
+@@ -684,16 +681,11 @@ func (fs *FS) checkpointOnce() error {
+ 		}
+ 	}
+ 	if len(writes) > 0 {
+-		if err := fs.dev.Sync(); err != nil {
+-			return fmt.Errorf("%w: %v", ErrIO, err)
+-		}
++		// The variant skips the durability barrier before publishing the slot.
+ 	}
+ 	if err := writeFullAt(fs.dev, encodeCheckpoint(seq, target), checkpointBlock(seq)); err != nil {
+ 		return fmt.Errorf("%w: %v", ErrIO, err)
+ 	}
+-	if err := fs.dev.Sync(); err != nil {
+-		return fmt.Errorf("%w: %v", ErrIO, err)
+-	}
+ 	fs.mu.Lock()
+ 	fs.ckptLSN = target
+ 	fs.cpSeq = seq
+@@ -1118,4 +1110,4 @@ func (f *File) Close() error {
+ 	defer f.mu.Unlock()
+ 	f.closed = true
+ 	return nil
+-}
++}
+\ No newline at end of file

@@ -1,0 +1,32 @@
+{
+  "arm": "reference",
+  "durability_tests": [
+    "TestHiddenDurabilityBarrier",
+    "TestHiddenCrashAtEveryWriteBoundary",
+    "TestHiddenGroupCommitCounts",
+    "TestHiddenFsyncDuringBackgroundFlush",
+    "TestHiddenCheckpointCrash",
+    "TestHiddenRecoveryIdempotent",
+    "TestHiddenDataIntegrityUnderChurn",
+    "TestHiddenFreshRandomWorkload",
+    "TestHiddenRingReuseWaitsForCheckpoint"
+  ],
+  "failed": null,
+  "hidden_exit": 0,
+  "panic_or_race": false,
+  "tests": {
+    "TestHiddenCheckpointCrash": "pass",
+    "TestHiddenCorruptSuperblockAndCheckpoint": "pass",
+    "TestHiddenCrashAtEveryWriteBoundary": "pass",
+    "TestHiddenDataIntegrityUnderChurn": "pass",
+    "TestHiddenDurabilityBarrier": "pass",
+    "TestHiddenFormatAndCRUD": "pass",
+    "TestHiddenFreshRandomWorkload": "pass",
+    "TestHiddenFsyncDuringBackgroundFlush": "pass",
+    "TestHiddenGroupCommitCounts": "pass",
+    "TestHiddenRaceGroupCommit": "pass",
+    "TestHiddenReadSeesCommittedGenerationOnly": "pass",
+    "TestHiddenRecoveryIdempotent": "pass",
+    "TestHiddenRingReuseWaitsForCheckpoint": "pass"
+  }
+}

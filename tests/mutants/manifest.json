@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "description": "Three deliberately wrong variants of the reference write-back engine. Each patch applies on top of solution/reference.patch inside a git worktree whose root is the environment tree. The hidden contract suite must reject every variant (all_caught=true); the starter must pass the suite unchanged.",
+  "base": "solution/reference.patch",
+  "mutants": [
+    {
+      "id": "m1-no-sync",
+      "name": "Fsync returns before the journal frame is durable: commit and checkpoint skip the device Sync barrier",
+      "patch": "m1-no-sync.patch",
+      "targeted_by": [
+        "TestHiddenDurabilityBarrier",
+        "TestHiddenCrashAtEveryWriteBoundary",
+        "TestWritebackFsyncDurability"
+      ]
+    },
+    {
+      "id": "m2-uncommitted-visible",
+      "name": "Readers observe the staged block mapping and size before the commit that owns them is durable",
+      "patch": "m2-uncommitted-visible.patch",
+      "targeted_by": [
+        "TestHiddenReadSeesCommittedGenerationOnly",
+        "TestWritebackReaderIsolation"
+      ]
+    },
+    {
+      "id": "m3-ring-overwrite",
+      "name": "The journal ring overwrites a slot before a checkpoint covering lsn-64 is durable",
+      "patch": "m3-ring-overwrite.patch",
+      "targeted_by": [
+        "TestHiddenRingReuseWaitsForCheckpoint",
+        "TestWritebackRingRespectsCheckpoint"
+      ]
+    }
+  ]
+}
