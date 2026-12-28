@@ -6,7 +6,7 @@
       "name": "Fsync returns before the journal frame is durable: commit and checkpoint skip the device Sync barrier",
       "caught": true,
       "patch": "m1-no-sync.patch",
-      "digest_after": "acff46c82feb",
+      "digest_after": "4ab1ee524868",
       "failed_by": [
         "TestHiddenCrashAtEveryWriteBoundary",
         "TestHiddenDataIntegrityUnderChurn",
@@ -23,7 +23,7 @@
       "name": "Readers observe the staged block mapping and size before the commit that owns them is durable",
       "caught": true,
       "patch": "m2-uncommitted-visible.patch",
-      "digest_after": "b8bc3037ae86",
+      "digest_after": "0618adacbf46",
       "failed_by": [
         "TestHiddenFormatAndCRUD",
         "TestHiddenReadSeesCommittedGenerationOnly"
@@ -34,7 +34,7 @@
       "name": "The journal ring overwrites a slot before a checkpoint covering lsn-64 is durable",
       "caught": true,
       "patch": "m3-ring-overwrite.patch",
-      "digest_after": "507227a47c49",
+      "digest_after": "2adabcff5449",
       "failed_by": [
         "TestHiddenRingReuseWaitsForCheckpoint"
       ]
@@ -42,6 +42,6 @@
   ],
   "starter_hidden_exit": 0,
   "starter_hidden_failed": null,
-  "starter_hidden_log_tail": "omWorkload\\n\"}\n{\"Time\":\"2026-12-28T21:24:34.53550567Z\",\"Action\":\"output\",\"Package\":\"tarnfs\",\"Test\":\"TestHiddenFreshRandomWorkload\",\"Output\":\"--- PASS: TestHiddenFreshRandomWorkload (1.12s)\\n\"}\n{\"Time\":\"2026-12-28T21:24:34.547630127Z\",\"Action\":\"pass\",\"Package\":\"tarnfs\",\"Test\":\"TestHiddenFreshRandomWorkload\",\"Elapsed\":1.12}\n{\"Time\":\"2026-12-28T21:24:34.547688551Z\",\"Action\":\"run\",\"Package\":\"tarnfs\",\"Test\":\"TestHiddenRaceGroupCommit\"}\n{\"Time\":\"2026-12-28T21:24:34.547695356Z\",\"Action\":\"output\",\"Package\":\"tarnfs\",\"Test\":\"TestHiddenRaceGroupCommit\",\"Output\":\"=== RUN   TestHiddenRaceGroupCommit\\n\"}\n{\"Time\":\"2026-12-28T21:24:35.725452756Z\",\"Action\":\"output\",\"Package\":\"tarnfs\",\"Test\":\"TestHiddenRaceGroupCommit\",\"Output\":\"--- PASS: TestHiddenRaceGroupCommit (1.19s)\\n\"}\n{\"Time\":\"2026-12-28T21:24:35.725548753Z\",\"Action\":\"pass\",\"Package\":\"tarnfs\",\"Test\":\"TestHiddenRaceGroupCommit\",\"Elapsed\":1.19}\n{\"Time\":\"2026-12-28T21:24:35.725570037Z\",\"Action\":\"output\",\"Package\":\"tarnfs\",\"Output\":\"PASS\\n\"}\n{\"Time\":\"2026-12-28T21:24:35.729460702Z\",\"Action\":\"output\",\"Package\":\"tarnfs\",\"Output\":\"ok  \\ttarnfs\\t14.551s\\n\"}\n{\"Time\":\"2026-12-28T21:24:35.729778568Z\",\"Action\":\"pass\",\"Package\":\"tarnfs\",\"Elapsed\":14.553}",
+  "starter_hidden_log_tail": "domWorkload\\n\"}\n{\"Time\":\"2026-12-28T22:32:36.02572939Z\",\"Action\":\"output\",\"Package\":\"tarnfs\",\"Test\":\"TestHiddenFreshRandomWorkload\",\"Output\":\"--- PASS: TestHiddenFreshRandomWorkload (1.08s)\\n\"}\n{\"Time\":\"2026-12-28T22:32:36.025822544Z\",\"Action\":\"pass\",\"Package\":\"tarnfs\",\"Test\":\"TestHiddenFreshRandomWorkload\",\"Elapsed\":1.08}\n{\"Time\":\"2026-12-28T22:32:36.025839959Z\",\"Action\":\"run\",\"Package\":\"tarnfs\",\"Test\":\"TestHiddenRaceGroupCommit\"}\n{\"Time\":\"2026-12-28T22:32:36.025844726Z\",\"Action\":\"output\",\"Package\":\"tarnfs\",\"Test\":\"TestHiddenRaceGroupCommit\",\"Output\":\"=== RUN   TestHiddenRaceGroupCommit\\n\"}\n{\"Time\":\"2026-12-28T22:32:36.491821571Z\",\"Action\":\"output\",\"Package\":\"tarnfs\",\"Test\":\"TestHiddenRaceGroupCommit\",\"Output\":\"--- PASS: TestHiddenRaceGroupCommit (0.47s)\\n\"}\n{\"Time\":\"2026-12-28T22:32:36.491888079Z\",\"Action\":\"pass\",\"Package\":\"tarnfs\",\"Test\":\"TestHiddenRaceGroupCommit\",\"Elapsed\":0.47}\n{\"Time\":\"2026-12-28T22:32:36.491897367Z\",\"Action\":\"output\",\"Package\":\"tarnfs\",\"Output\":\"PASS\\n\"}\n{\"Time\":\"2026-12-28T22:32:36.493977154Z\",\"Action\":\"output\",\"Package\":\"tarnfs\",\"Output\":\"ok  \\ttarnfs\\t17.439s\\n\"}\n{\"Time\":\"2026-12-28T22:32:36.494068855Z\",\"Action\":\"pass\",\"Package\":\"tarnfs\",\"Elapsed\":17.44}",
   "starter_passes": true
 }

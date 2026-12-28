@@ -101,13 +101,13 @@ written by the grader; nothing is typed by hand.
 | model trial (candidate) | 25 | 20 | 10 | 10 | 35 | 100 | true | none |
 
 Reference versus starter medians from the recorded run are listed under
-`performance.gates` in `evidence/reference.json`: throughput ratio 9.65,
-Fsync p99 ratio 0.057 and write-amplification ratio 0.074. Starter-versus-starter
+`performance.gates` in `evidence/reference.json`: throughput ratio 25.11,
+Fsync p99 ratio 0.034 and write-amplification ratio 0.076. Starter-versus-starter
 runs the same binary twice; its ratios stay near 1.0 and all three gates fail
 (45/100). All three mutants are rejected by the hidden suite (`all_caught=true`)
 and the reference's added test file passes on the clean starter and fails on
-each mutant. The candidate arm's independent score is 100/100 with ratio 15.03,
-0.019 and 0.075; see `evidence/model-trial/`.
+each mutant. The candidate arm's independent score is 100/100 with ratio 13.53,
+0.107 and 0.083; see `evidence/model-trial/`.
 
 The strong-model trial is recorded under `evidence/model-trial/`: an
 independent DeepSeek V4.1 Flash agent (isolated sandbox, only the statement,

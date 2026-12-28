@@ -18,43 +18,43 @@ exit=0
 ?   	tarnfs	[no test files]
 ?   	tarnfs/cmd/tarnbench	[no test files]
 ?   	tarnfs/internal/blockdev	[no test files]
-ok  	tarnfs/internal/fs	0.408s
+ok  	tarnfs/internal/fs	0.332s
 ?   	tarnfs/internal/journal	[no test files]
 
 ### hidden contract suite
 exit=0
-,"Elapsed":2.37}
-{"Time":"2026-12-28T21:23:07.933403114Z","Action":"run","Package":"tarnfs","Test":"TestHiddenRecoveryIdempotent"}
-{"Time":"2026-12-28T21:23:07.933407684Z","Action":"output","Package":"tarnfs","Test":"TestHiddenRecoveryIdempotent","Output":"=== RUN   TestHiddenRecoveryIdempotent\n"}
-{"Time":"2026-12-28T21:23:08.326536899Z","Action":"output","Package":"tarnfs","Test":"TestHiddenRecoveryIdempotent","Output":"--- PASS: TestHiddenRecoveryIdempotent (0.39s)\n"}
-{"Time":"2026-12-28T21:23:08.326815682Z","Action":"pass","Package":"tarnfs","Test":"TestHiddenRecoveryIdempotent","Elapsed":0.39}
-{"Time":"2026-12-28T21:23:08.326850451Z","Action":"run","Package":"tarnfs","Test":"TestHiddenRingReuseWaitsForCheckpoint"}
-{"Time":"2026-12-28T21:23:08.32685475Z","Action":"output","Package":"tarnfs","Test":"TestHiddenRingReuseWaitsForCheckpoint","Output":"=== RUN   TestHiddenRingReuseWaitsForCheckpoint\n"}
-{"Time":"2026-12-28T21:23:12.20653577Z","Action":"output","Package":"tarnfs","Test":"TestHiddenRingReuseWaitsForCheckpoint","Output":"--- PASS: TestHiddenRingReuseWaitsForCheckpoint (3.88s)\n"}
-{"Time":"2026-12-28T21:23:12.20669208Z","Action":"pass","Package":"tarnfs","Test":"TestHiddenRingReuseWaitsForCheckpoint","Elapsed":3.88}
-{"Time":"2026-12-28T21:23:12.206712698Z","Action":"run","Package":"tarnfs","Test":"TestHiddenDataIntegrityUnderChurn"}
-{"Time":"2026-12-28T21:23:12.206715957Z","Action":"output","Package":"tarnfs","Test":"TestHiddenDataIntegrityUnderChurn","Output":"=== RUN   TestHiddenDataIntegrityUnderChurn\n"}
-{"Time":"2026-12-28T21:23:12.894267712Z","Action":"output","Package":"tarnfs","Test":"TestHiddenDataIntegrityUnderChurn","Output":"--- PASS: TestHiddenDataIntegrityUnderChurn (0.69s)\n"}
-{"Time":"2026-12-28T21:23:12.894454109Z","Action":"pass","Package":"tarnfs","Test":"TestHiddenDataIntegrityUnderChurn","Elapsed":0.69}
-{"Time":"2026-12-28T21:23:12.894474265Z","Action":"run","Package":"tarnfs","Test":"TestHiddenCorruptSuperblockAndCheckpoint"}
-{"Time":"2026-12-28T21:23:12.894479626Z","Action":"output","Package":"tarnfs","Test":"TestHiddenCorruptSuperblockAndCheckpoint","Output":"=== RUN   TestHiddenCorruptSuperblockAndCheckpoint\n"}
-{"Time":"2026-12-28T21:23:13.57677305Z","Action":"output","Package":"tarnfs","Test":"TestHiddenCorruptSuperblockAndCheckpoint","Output":"--- PASS: TestHiddenCorruptSuperblockAndCheckpoint (0.68s)\n"}
-{"Time":"2026-12-28T21:23:13.576887559Z","Action":"pass","Package":"tarnfs","Test":"TestHiddenCorruptSuperblockAndCheckpoint","Elapsed":0.68}
-{"Time":"2026-12-28T21:23:13.576906232Z","Action":"run","Package":"tarnfs","Test":"TestHiddenFreshRandomWorkload"}
-{"Time":"2026-12-28T21:23:13.57691159Z","Action":"output","Package":"tarnfs","Test":"TestHiddenFreshRandomWorkload","Output":"=== RUN   TestHiddenFreshRandomWorkload\n"}
-{"Time":"2026-12-28T21:23:16.048686598Z","Action":"output","Package":"tarnfs","Test":"TestHiddenFreshRandomWorkload","Output":"--- PASS: TestHiddenFreshRandomWorkload (2.47s)\n"}
-{"Time":"2026-12-28T21:23:16.048851628Z","Action":"pass","Package":"tarnfs","Test":"TestHiddenFreshRandomWorkload","Elapsed":2.47}
-{"Time":"2026-12-28T21:23:16.048885238Z","Action":"run","Package":"tarnfs","Test":"TestHiddenRaceGroupCommit"}
-{"Time":"2026-12-28T21:23:16.048966813Z","Action":"output","Package":"tarnfs","Test":"TestHiddenRaceGroupCommit","Output":"=== RUN   TestHiddenRaceGroupCommit\n"}
-{"Time":"2026-12-28T21:23:27.351090623Z","Action":"output","Package":"tarnfs","Test":"TestHiddenRaceGroupCommit","Output":"--- PASS: TestHiddenRaceGroupCommit (11.30s)\n"}
-{"Time":"2026-12-28T21:23:27.351192952Z","Action":"pass","Package":"tarnfs","Test":"TestHiddenRaceGroupCommit","Elapsed":11.3}
-{"Time":"2026-12-28T21:23:27.351207045Z","Action":"output","Package":"tarnfs","Output":"PASS\n"}
-{"Time":"2026-12-28T21:23:27.416824954Z","Action":"output","Package":"tarnfs","Output":"ok  \ttarnfs\t25.379s\n"}
-{"Time":"2026-12-28T21:23:27.417101582Z","Action":"pass","Package":"tarnfs","Elapsed":25.38}
+,"Elapsed":0.57}
+{"Time":"2026-12-28T22:31:52.792111259Z","Action":"run","Package":"tarnfs","Test":"TestHiddenRecoveryIdempotent"}
+{"Time":"2026-12-28T22:31:52.792115952Z","Action":"output","Package":"tarnfs","Test":"TestHiddenRecoveryIdempotent","Output":"=== RUN   TestHiddenRecoveryIdempotent\n"}
+{"Time":"2026-12-28T22:31:52.956019703Z","Action":"output","Package":"tarnfs","Test":"TestHiddenRecoveryIdempotent","Output":"--- PASS: TestHiddenRecoveryIdempotent (0.16s)\n"}
+{"Time":"2026-12-28T22:31:52.956104214Z","Action":"pass","Package":"tarnfs","Test":"TestHiddenRecoveryIdempotent","Elapsed":0.16}
+{"Time":"2026-12-28T22:31:52.956117855Z","Action":"run","Package":"tarnfs","Test":"TestHiddenRingReuseWaitsForCheckpoint"}
+{"Time":"2026-12-28T22:31:52.956122887Z","Action":"output","Package":"tarnfs","Test":"TestHiddenRingReuseWaitsForCheckpoint","Output":"=== RUN   TestHiddenRingReuseWaitsForCheckpoint\n"}
+{"Time":"2026-12-28T22:32:01.044475417Z","Action":"output","Package":"tarnfs","Test":"TestHiddenRingReuseWaitsForCheckpoint","Output":"--- PASS: TestHiddenRingReuseWaitsForCheckpoint (8.09s)\n"}
+{"Time":"2026-12-28T22:32:01.044555476Z","Action":"pass","Package":"tarnfs","Test":"TestHiddenRingReuseWaitsForCheckpoint","Elapsed":8.09}
+{"Time":"2026-12-28T22:32:01.04457Z","Action":"run","Package":"tarnfs","Test":"TestHiddenDataIntegrityUnderChurn"}
+{"Time":"2026-12-28T22:32:01.04457458Z","Action":"output","Package":"tarnfs","Test":"TestHiddenDataIntegrityUnderChurn","Output":"=== RUN   TestHiddenDataIntegrityUnderChurn\n"}
+{"Time":"2026-12-28T22:32:01.197787761Z","Action":"output","Package":"tarnfs","Test":"TestHiddenDataIntegrityUnderChurn","Output":"--- PASS: TestHiddenDataIntegrityUnderChurn (0.15s)\n"}
+{"Time":"2026-12-28T22:32:01.197864188Z","Action":"pass","Package":"tarnfs","Test":"TestHiddenDataIntegrityUnderChurn","Elapsed":0.15}
+{"Time":"2026-12-28T22:32:01.197877682Z","Action":"run","Package":"tarnfs","Test":"TestHiddenCorruptSuperblockAndCheckpoint"}
+{"Time":"2026-12-28T22:32:01.197882169Z","Action":"output","Package":"tarnfs","Test":"TestHiddenCorruptSuperblockAndCheckpoint","Output":"=== RUN   TestHiddenCorruptSuperblockAndCheckpoint\n"}
+{"Time":"2026-12-28T22:32:01.273802063Z","Action":"output","Package":"tarnfs","Test":"TestHiddenCorruptSuperblockAndCheckpoint","Output":"--- PASS: TestHiddenCorruptSuperblockAndCheckpoint (0.08s)\n"}
+{"Time":"2026-12-28T22:32:01.273859853Z","Action":"pass","Package":"tarnfs","Test":"TestHiddenCorruptSuperblockAndCheckpoint","Elapsed":0.08}
+{"Time":"2026-12-28T22:32:01.273871063Z","Action":"run","Package":"tarnfs","Test":"TestHiddenFreshRandomWorkload"}
+{"Time":"2026-12-28T22:32:01.273874677Z","Action":"output","Package":"tarnfs","Test":"TestHiddenFreshRandomWorkload","Output":"=== RUN   TestHiddenFreshRandomWorkload\n"}
+{"Time":"2026-12-28T22:32:01.550443282Z","Action":"output","Package":"tarnfs","Test":"TestHiddenFreshRandomWorkload","Output":"--- PASS: TestHiddenFreshRandomWorkload (0.28s)\n"}
+{"Time":"2026-12-28T22:32:01.550504665Z","Action":"pass","Package":"tarnfs","Test":"TestHiddenFreshRandomWorkload","Elapsed":0.28}
+{"Time":"2026-12-28T22:32:01.550516008Z","Action":"run","Package":"tarnfs","Test":"TestHiddenRaceGroupCommit"}
+{"Time":"2026-12-28T22:32:01.550518203Z","Action":"output","Package":"tarnfs","Test":"TestHiddenRaceGroupCommit","Output":"=== RUN   TestHiddenRaceGroupCommit\n"}
+{"Time":"2026-12-28T22:32:01.866526897Z","Action":"output","Package":"tarnfs","Test":"TestHiddenRaceGroupCommit","Output":"--- PASS: TestHiddenRaceGroupCommit (0.32s)\n"}
+{"Time":"2026-12-28T22:32:01.866607174Z","Action":"pass","Package":"tarnfs","Test":"TestHiddenRaceGroupCommit","Elapsed":0.32}
+{"Time":"2026-12-28T22:32:01.866622248Z","Action":"output","Package":"tarnfs","Output":"PASS\n"}
+{"Time":"2026-12-28T22:32:01.867503572Z","Action":"output","Package":"tarnfs","Output":"ok  \ttarnfs\t11.673s\n"}
+{"Time":"2026-12-28T22:32:01.867542838Z","Action":"pass","Package":"tarnfs","Elapsed":11.673}
 
 ### race suite
 exit=0
-ok  	tarnfs	18.883s
+ok  	tarnfs	4.201s
 
 ### hidden suite on clean starter
 exit=0 failed=[]

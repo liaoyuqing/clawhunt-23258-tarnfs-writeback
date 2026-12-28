@@ -47,14 +47,15 @@ Measured medians versus the clean starter in the same run:
 
 | Gate | Starter | Trial arm | Ratio | Threshold | Pass |
 | --- | ---: | ---: | ---: | ---: | --- |
-| Throughput | 1,875,482 B/s | 28,189,494 B/s | 15.031 | >= 3.00 | true |
-| Fsync p99 (pooled, 672 calls) | 6,797,983,417 ns | 129,519,052 ns | 0.019 | <= 0.50 | true |
-| Write amplification | 13.771 | 1.027 | 0.075 | <= 0.45 | true |
+| Throughput | 7,720,199 B/s | 104,480,113 B/s | 13.533 | >= 3.00 | true |
+| Fsync p99 (pooled, 672 calls) | 796,753,959 ns | 85,083,671 ns | 0.107 | <= 0.50 | true |
+| Write amplification | 12.391 | 1.027 | 0.083 | <= 0.45 | true |
 
 All rounds reported `verify_ok=true`, `confirmed_writes=1536` and `fsync_calls=96`.
 These numbers differ from the trial author's own report (24.11x / 0.0349x / 0.1351x) because that
-report used a different image geometry (the starter inode table was still being tuned at trial
-time) and its own single-run methodology; only the grader's numbers are authoritative.
+report used its own single-run methodology and the starter inode table was still 2048 inodes at
+trial time (the delivered starter uses 4096 inodes, which increases starter write amplification);
+only the grader's numbers are authoritative.
 
 ## Notes
 
