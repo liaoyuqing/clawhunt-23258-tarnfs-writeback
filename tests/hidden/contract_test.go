@@ -838,26 +838,32 @@ func TestHiddenRingReuseWaitsForCheckpoint(t *testing.T) {
 		}
 	}()
 	// Collect confirmations; stop when 150 arrived or progress stalls.
+	// Collect until more transactions confirmed than the documented 64-slot
+	// ring can hold (so a variant that reuses slots early must have wrapped),
+	// or until progress stalls because the correct engine waits for a
+	// checkpoint that the frozen hook never lets finish.
+	const ringTarget = 80
 	var confirmed []rec
-	stall := time.After(2500 * time.Millisecond)
+	overall := time.NewTimer(180 * time.Second)
+	defer overall.Stop()
+	progress := time.NewTimer(8 * time.Second)
+	defer progress.Stop()
 collect:
-	for {
+	for len(confirmed) < ringTarget {
 		select {
 		case r := <-results:
 			confirmed = append(confirmed, r)
-			if len(confirmed) == 150 {
-				break collect
+			if !progress.Stop() {
+				select {
+				case <-progress.C:
+				default:
+				}
 			}
-		case <-stall:
+			progress.Reset(8 * time.Second)
+		case <-progress.C:
 			break collect
-		}
-	}
-	// Let a genuinely blocked commit settle before taking the crash image.
-	if len(confirmed) < 150 {
-		select {
-		case r := <-results:
-			confirmed = append(confirmed, r)
-		case <-time.After(600 * time.Millisecond):
+		case <-overall.C:
+			break collect
 		}
 	}
 	img := filepath.Join(dir, "ring.img")

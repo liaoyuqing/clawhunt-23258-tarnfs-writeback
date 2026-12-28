@@ -532,10 +532,10 @@ index ecd8522..6807952 100644
  }
 diff --git a/internal/fs/writeback_regression_test.go b/internal/fs/writeback_regression_test.go
 new file mode 100644
-index 0000000..0eb81eb
+index 0000000..4009fa9
 --- /dev/null
 +++ b/internal/fs/writeback_regression_test.go
-@@ -0,0 +1,475 @@
+@@ -0,0 +1,481 @@
 +package fs_test
 +
 +// Black-box regression tests for the TarnFS write-back engine. They only use
@@ -923,25 +923,31 @@ index 0000000..0eb81eb
 +			results <- rec{file: f, logical: l, seq: seq}
 +		}
 +	}()
++	// Confirm more transactions than the documented 64-slot ring can hold so a
++	// variant that reuses slots early must have wrapped, or stop when progress
++	// stalls because the correct engine waits for the frozen checkpoint.
++	const ringTarget = 80
 +	var confirmed []rec
-+	stall := time.After(2500 * time.Millisecond)
++	overall := time.NewTimer(180 * time.Second)
++	defer overall.Stop()
++	progress := time.NewTimer(8 * time.Second)
++	defer progress.Stop()
 +collect:
-+	for {
++	for len(confirmed) < ringTarget {
 +		select {
 +		case r := <-results:
 +			confirmed = append(confirmed, r)
-+			if len(confirmed) == 120 {
-+				break collect
++			if !progress.Stop() {
++				select {
++				case <-progress.C:
++				default:
++				}
 +			}
-+		case <-stall:
++			progress.Reset(8 * time.Second)
++		case <-progress.C:
 +			break collect
-+		}
-+	}
-+	if len(confirmed) < 120 {
-+		select {
-+		case r := <-results:
-+			confirmed = append(confirmed, r)
-+		case <-time.After(500 * time.Millisecond):
++		case <-overall.C:
++			break collect
 +		}
 +	}
 +	img := filepath.Join(dir, "ring.img")
