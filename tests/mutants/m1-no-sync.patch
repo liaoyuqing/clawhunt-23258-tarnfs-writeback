@@ -1,5 +1,5 @@
 diff --git a/internal/fs/fs.go b/internal/fs/fs.go
-index 6807952..f044707 100644
+index 8acea8f..c347c5a 100644
 --- a/internal/fs/fs.go
 +++ b/internal/fs/fs.go
 @@ -501,9 +501,6 @@ func (fs *FS) writeFrame(lsn uint64, payload []byte) error {
@@ -12,7 +12,7 @@ index 6807952..f044707 100644
  	return nil
  }
  
-@@ -684,16 +681,11 @@ func (fs *FS) checkpointOnce() error {
+@@ -693,16 +690,11 @@ func (fs *FS) checkpointOnce() error {
  		}
  	}
  	if len(writes) > 0 {
@@ -30,7 +30,7 @@ index 6807952..f044707 100644
  	fs.mu.Lock()
  	fs.ckptLSN = target
  	fs.cpSeq = seq
-@@ -1118,4 +1110,4 @@ func (f *File) Close() error {
+@@ -1128,4 +1120,4 @@ func (f *File) Close() error {
  	defer f.mu.Unlock()
  	f.closed = true
  	return nil

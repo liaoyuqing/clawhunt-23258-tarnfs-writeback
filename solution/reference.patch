@@ -1,5 +1,5 @@
 diff --git a/internal/fs/fs.go b/internal/fs/fs.go
-index ecd8522..6807952 100644
+index ecd8522..8acea8f 100644
 --- a/internal/fs/fs.go
 +++ b/internal/fs/fs.go
 @@ -1,8 +1,8 @@
@@ -223,12 +223,13 @@ index ecd8522..6807952 100644
  
  func (fs *FS) hasPendingLocked() bool {
  	if len(fs.pendingCreates) > 0 || len(fs.pendingDeletes) > 0 {
-@@ -385,21 +507,73 @@ func (fs *FS) writeFrame(lsn uint64, payload []byte) error {
+@@ -385,21 +507,82 @@ func (fs *FS) writeFrame(lsn uint64, payload []byte) error {
  	return nil
  }
  
 -// commitRound journals and publishes one batch of staged changes, then
 -// checkpoints synchronously. Concurrent callers are serialised.
+-func (fs *FS) commitRound() error {
 +// waitForSlot blocks until the journal slot that lsn will overwrite is no
 +// longer needed by recovery: a checkpoint covering lsn-Slots must be durable.
 +func (fs *FS) waitForSlot(lsn uint64) error {
@@ -253,16 +254,22 @@ index ecd8522..6807952 100644
 +// commitRound journals and publishes one batch of staged changes. Fsync
 +// callers that arrive while a commit is in flight wait on commitMu; the next
 +// round detaches their staged mutations together.
- func (fs *FS) commitRound() error {
++func (fs *FS) commitRound(target uint64) error {
  	fs.commitMu.Lock()
  	defer fs.commitMu.Unlock()
--	fs.mu.Lock()
+ 	fs.mu.Lock()
 -	if fs.closed {
--		fs.mu.Unlock()
++	if fs.appliedSeq >= target {
++		// Another committer already covered this caller. Return without touching
++		// newly staged writes: committing them here would start a Sync that
++		// blocks the very writers that are still staging the next batch.
+ 		fs.mu.Unlock()
 -		return ErrClosed
--	}
++		return nil
+ 	}
 -	if fs.failed != nil {
 -		err := fs.failed
++	fs.mu.Unlock()
 +	// Gather window: while writers are still staging, wait until the staging
 +	// sequence is quiet for gatherQuiet (bounded by gatherMax) so a single
 +	// journal commit covers many concurrent Fsync callers.
@@ -307,7 +314,7 @@ index ecd8522..6807952 100644
  	if !fs.hasPendingLocked() {
  		fs.mu.Unlock()
  		return nil
-@@ -417,6 +591,10 @@ func (fs *FS) commitRound() error {
+@@ -417,6 +600,10 @@ func (fs *FS) commitRound() error {
  		return nil
  	}
  	for _, payload := range chunks {
@@ -318,7 +325,7 @@ index ecd8522..6807952 100644
  		if err := fs.writeFrame(lsn, payload); err != nil {
  			fs.setFailed(err)
  			return err
-@@ -426,17 +604,43 @@ func (fs *FS) commitRound() error {
+@@ -426,17 +613,43 @@ func (fs *FS) commitRound() error {
  	last := lsn - 1
  	fs.mu.Lock()
  	fs.applyBatchLocked(b, last)
@@ -368,7 +375,7 @@ index ecd8522..6807952 100644
  func (fs *FS) checkpointOnce() error {
  	fs.cpMu.Lock()
  	defer fs.cpMu.Unlock()
-@@ -447,26 +651,43 @@ func (fs *FS) checkpointOnce() error {
+@@ -447,26 +660,43 @@ func (fs *FS) checkpointOnce() error {
  		return nil
  	}
  	seq := fs.cpSeq + 1
@@ -423,7 +430,7 @@ index ecd8522..6807952 100644
  	if err := writeFullAt(fs.dev, encodeCheckpoint(seq, target), checkpointBlock(seq)); err != nil {
  		return fmt.Errorf("%w: %v", ErrIO, err)
  	}
-@@ -476,6 +697,7 @@ func (fs *FS) checkpointOnce() error {
+@@ -476,6 +706,7 @@ func (fs *FS) checkpointOnce() error {
  	fs.mu.Lock()
  	fs.ckptLSN = target
  	fs.cpSeq = seq
@@ -431,7 +438,7 @@ index ecd8522..6807952 100644
  	fs.mu.Unlock()
  	return nil
  }
-@@ -614,31 +836,61 @@ func (fs *FS) writeAt(id uint16, p []byte, off int64) (int, error) {
+@@ -614,31 +845,61 @@ func (fs *FS) writeAt(id uint16, p []byte, off int64) (int, error) {
  	if len(p) != BlockSize || off < 0 || off%BlockSize != 0 || off+BlockSize > MaxFileSize {
  		return 0, ErrInvalidWrite
  	}
@@ -501,7 +508,29 @@ index ecd8522..6807952 100644
  	if li.pendSet[logical] {
  		fs.freeLiveBlockLocked(li.pendBlocks[logical])
  	}
-@@ -791,7 +1043,8 @@ func (fs *FS) Sync() error {
+@@ -743,7 +1004,7 @@ func (fs *FS) fsync(id uint16) error {
+ 		if applied >= target {
+ 			return nil
+ 		}
+-		if err := fs.commitRound(); err != nil {
++		if err := fs.commitRound(target); err != nil {
+ 			return err
+ 		}
+ 	}
+@@ -780,18 +1041,20 @@ func (fs *FS) Sync() error {
+ 			return err
+ 		}
+ 		pending := fs.hasPendingLocked()
++		seq := fs.stageSeq
+ 		fs.mu.Unlock()
+ 		if !pending {
+ 			break
+ 		}
+-		if err := fs.commitRound(); err != nil {
++		if err := fs.commitRound(seq); err != nil {
+ 			return err
+ 		}
+ 	}
  	return fs.checkpointOnce()
  }
  
@@ -511,7 +540,7 @@ index ecd8522..6807952 100644
  func (fs *FS) Close() error {
  	fs.mu.Lock()
  	if fs.closed {
-@@ -802,12 +1055,18 @@ func (fs *FS) Close() error {
+@@ -802,12 +1065,18 @@ func (fs *FS) Close() error {
  	if err := fs.Sync(); err != nil {
  		return err
  	}

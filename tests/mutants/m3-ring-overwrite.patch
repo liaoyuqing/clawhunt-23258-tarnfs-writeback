@@ -1,5 +1,5 @@
 diff --git a/internal/fs/fs.go b/internal/fs/fs.go
-index 6807952..b1c5b24 100644
+index 8acea8f..b689c37 100644
 --- a/internal/fs/fs.go
 +++ b/internal/fs/fs.go
 @@ -510,21 +510,9 @@ func (fs *FS) writeFrame(lsn uint64, payload []byte) error {
@@ -27,7 +27,7 @@ index 6807952..b1c5b24 100644
  	return nil
  }
  
-@@ -1118,4 +1106,4 @@ func (f *File) Close() error {
+@@ -1128,4 +1116,4 @@ func (f *File) Close() error {
  	defer f.mu.Unlock()
  	f.closed = true
  	return nil
